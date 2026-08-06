@@ -1,0 +1,6 @@
+{
+  "name": "ShqipOps",
+  "description": "A free DevOps bootcamp platform with AI tutoring and interactive terminal simulation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
