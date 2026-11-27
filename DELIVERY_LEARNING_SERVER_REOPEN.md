@@ -1,0 +1,28 @@
+# ShqipOps rejected-submission revision and cold-server reopen —19 November2026
+
+HOLD. Corrected a P2 workflow gap: ModuleView displayed rejected status/instructor feedback but offered no way to begin a revised submission, although the existing server supports a new submission. Added explicit Start a revised submission. It opens the existing form without changing the saved rejected record, resets the retry attempt and explains that reload restores saved history. Exact current-submission reference, visit/draft ownership, readiness and pending guards reject stale clicks after a newer approval, consumed revision, changed account/visit or exit. No new submission policy/course/assessment/certificate/provider scope. Two actual-ModuleView regression groups fail before/pass after; initial test-fixture syntax typo corrected before collecting the failing baseline.
+
+Hëna native execution deferred because existing toolchain/device gates remain unchanged; no repeated native/static probes or app changes there. This is one coherent ShqipOps saved-learning batch. No accessible specific Figma reference in plan; current actual sources/workflow used, no invented design or visual comparison.
+
+## Journey map
+
+| Step | Source reference | Observed evidence / remaining gate |
+|---|---|---|
+| Entry/register/sign-in/module/empty/loading/error | server.ts authenticate/register; ModuleView/learningState | Synthetic learners/instructor register against actual built loopback server and isolated real SQLite. Existing HTTP validation/client error checks pass. Real browser/auth UX/email/live identity/a11y OPEN. Synthetic admin role exists only in test DB; no live IAM/access change. |
+| Completion/save/reload/other module | progress routes/readLearningState | Completion/reset survives server reopen; mod2 completion preserved when mod1 resets. Client save requires confirmed response. Actual rendered customer/browser/back-forward acceptance OPEN; self-marked progress is not certification. |
+| Submission/rejection/feedback/revision | submission routes/ModuleView | Submit → instructor rejects → exact rejected record cold-reopens. Fresh explicit UI revision opens form without a network write; persisted feedback remains until new submission confirms. Two new App-handler groups (hook/router/service doubles) prove fresh/stale/exit behavior, not mounted React. |
+| Resubmit/approve/history/reopen | actual submissions/admin review routes | New request ID yields newer submission; approval updates latest status+progress; exact saved record reopens in new server process. Older rejection retained as history; no fabricated provider result. UI-to-server integrated browser journey OPEN. |
+| Retry/conflict/account isolation | submission_requests transaction/authenticate/adminOnly | Same request/payload after restart returns exact prior ID; changed payload409; second account cannot read first history or review403; same retry ID scoped independently. Two account rows reopen with correct histories. This is actual local HTTP/JWT/SQLite, not production identity/security acceptance. |
+| Failed approval/retry/cold reopen | actual immediate SQLite transaction | Synthetic trigger aborts progress insert;503 and cold reopen retain unchanged submitted record/progress. Removing test trigger then explicit retry commits both; another restart restores exact result. No production triggers/data opened; not force-kill/power-loss durability proof. |
+| Final action/drafts/logout | ModuleView draft lease/currentSubmission; previous source reports | Revision remains volatile; reload restores last saved status, saved history persists across process restarts. Existing current-view/account guards retained. Actual browser logout/navigation/draft focus/history/privacy OPEN; no new export/delete scope. |
+| Desktop/phone/accessibility | tests/module-drafts-browser.spec.mjs1280/390px | Prepared actual-module harness adds rejected feedback → explicit revision → form/disclosure → reload restored status. Syntax PASS only; browser NOT RUN. Labels/touch/keyboard/screen-reader/layout/visual consistency/back-forward remain OPEN. |
+
+## Checks actually run
+
+24 distinct local groups PASS:14 actual ModuleView handler groups (2 new fail-before/pass-after) +10 actual HTTP/SQLite/client groups (3 new full restart journeys +7 existing). New journeys use10 server starts across4+3+3 processes. Final HTTP suite rerun against final built server; not counted twice. Other prior vault/auth/learning/UI receipts reused, not claimed freshly executed.
+
+TypeScript/full Vite frontend+bundled Node server build PASS; pre-existing >500kB chunk warning retained. Actual learningState helper bundled from current source. Browser companion/new Node test syntax PASS. Diff/changed-line whitespace checked. Dashboard DOM/local HTTP/source-checkpoint/asset/native-hash checks recorded separately. Neither browser nor installed device acceptance performed; unchanged Chromium/extension/native prerequisites and denied GitHub writes not reprobed.
+
+No external AI/Stripe/provider call; test server AI disabled and keys blank; isolated temporary databases/synthetic accounts only. Fresh secrets exist only as fixed test fixtures, no real credentials/IAM changes. No production data, merge/push/deploy/purchases/dependencies/new service;EUR0. All10 HOLD/0 accepted releases. Existing production identity/payment/provider/resource/privacy/security gates remain OPEN.
+
+Planned next: DeepBuild existing saved application/artifact recovery and account-transition source review;actual Firebase/browser/OS/provider/privacy gates retained;no unchanged probes.

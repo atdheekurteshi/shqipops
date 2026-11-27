@@ -38,10 +38,10 @@ export default function Diagnostics() {
       addLog('Levels: 1-4 coverage confirmed');
 
       // 4. AI Readiness
-      if (data.ai) {
-        addLog('AI Service: Online (Gemini 1.5 Flash)');
+      if (data.aiConfigured) {
+        addLog('AI: Key configured; provider connectivity and quota not tested');
       } else {
-        addLog('AI Service: Offline or Quota Exceeded');
+        addLog('AI: No key configured; offline responses available');
       }
 
       // 5. Localization Consistency
@@ -112,15 +112,15 @@ export default function Diagnostics() {
             {/* AI Check */}
             <div className="glass-panel rounded-2xl p-6 flex items-center justify-between">
               <div className="flex items-center gap-4">
-                <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${results?.ai ? 'bg-emerald-500/10 text-emerald-400' : 'bg-red-500/10 text-red-400'}`}>
+                <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${results?.aiConfigured ? 'bg-emerald-500/10 text-emerald-400' : 'bg-red-500/10 text-red-400'}`}>
                   <Zap className="w-6 h-6" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-white text-sm">Gemini AI Pipeline</h3>
-                  <p className="text-[10px] text-zinc-500 uppercase tracking-widest">v1.5 Flash</p>
+                  <h3 className="font-bold text-white text-sm">AI Configuration</h3>
+                  <p className="text-[10px] text-zinc-500 uppercase tracking-widest">Connectivity not tested</p>
                 </div>
               </div>
-              {results?.ai ? <CheckCircle2 className="w-6 h-6 text-emerald-500" /> : <XCircle className="w-6 h-6 text-red-500" />}
+              {results?.aiConfigured ? <CheckCircle2 className="w-6 h-6 text-emerald-500" /> : <XCircle className="w-6 h-6 text-red-500" />}
             </div>
 
             {/* Content Check */}

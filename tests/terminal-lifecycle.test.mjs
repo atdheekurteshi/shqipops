@@ -1,0 +1,35 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {terminalReceipt,commandExplanationReceipt} from '../.test-build/moduleAi.mjs';
+const entry=new URL('../src/components/Terminal.tsx',import.meta.url).pathname;
+const plugin={name:'offline',setup(b){
+ b.onLoad({filter:/\/src\/services\/api\.ts$/},()=>({contents:'export const apiFetch=(...a)=>globalThis.__terminalTest.request(...a);',loader:'js'}));
+ b.onLoad({filter:/\/src\/contexts\/LanguageContext\.tsx$/},()=>({contents:'export const useLanguage=()=>({lang:globalThis.__terminalTest.lang});',loader:'js'}));
+}};
+const code=(await build({entryPoints:[entry],bundle:true,platform:'node',format:'cjs',packages:'external',write:false,loader:{'.css':'empty'},plugins:[plugin]})).outputFiles[0].text;
+const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return{promise,resolve};};
+function fixture(request){let cursor=0,tree,closed=false,late=0;const slots=[],effects=[],commands=[],outputs=[];const calls=[];const host={lang:'en',request:(path,init)=>{calls.push({path,init,body:JSON.parse(init.body)});return request(path,init);}};globalThis.__terminalTest=host;globalThis.window={addEventListener(){},removeEventListener(){}};globalThis.ResizeObserver=class{observe(){}disconnect(){}};globalThis.requestAnimationFrame=fn=>{fn();return 1;};
+ const React={createElement:(type,props,...children)=>({type,props:{...props,children:children.flat(Infinity)}}),useState(initial){const i=cursor++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return[slots[i],v=>{if(closed)late++;slots[i]=typeof v==='function'?v(slots[i]):v;}];},useRef(value){const i=cursor++;if(!(i in slots))slots[i]={current:value};return slots[i];},useMemo(fn,deps){const i=cursor++;if(!(i in slots)||deps.some((v,n)=>v!==slots[i].deps[n]))slots[i]={deps,value:fn()};return slots[i].value;},useEffect(fn,deps){const i=cursor++;if(!(i in slots)||deps.some((v,n)=>v!==slots[i].deps[n])){const old=slots[i];slots[i]={deps,cleanup:old?.cleanup};effects.push(()=>{old?.cleanup?.();slots[i].cleanup=fn();});}}};
+ let terminal;class Term{constructor(){terminal=this;this.writes=[];}loadAddon(){}open(){this.element={};}write(s){assert.equal(this.disposed,undefined,'no disposed terminal write');this.writes.push(s);}writeln(s){this.write(s);}clear(){this.writes=[];}onData(fn){this.input=fn;return{dispose:()=>{this.input=()=>{};}};}dispose(){this.disposed=true;}}
+ const mod={exports:{}};new Function('require','module','exports',code)(name=>name==='react'?React:name==='react/jsx-runtime'?{jsx:(type,p)=>({type,props:{...p,children:[p.children].flat(Infinity)}}),jsxs:(type,p)=>({type,props:{...p,children:[p.children].flat(Infinity)}})}:name==='xterm'?{Terminal:Term}:name==='xterm-addon-fit'?{FitAddon:class{fit(){}}}:name==='lucide-react'?{Sparkles:'Sparkles',X:'X',Loader2:'Loader2',HelpCircle:'HelpCircle'}:name==='react-markdown'?()=>null:name.endsWith('.css')?{}:assert.fail(name),mod,mod.exports);
+ const nodes=n=>!n||typeof n!=='object'?[]:[n,...(n.props?.children??[]).flatMap(nodes)];const text=n=>typeof n==='string'?n:(n?.props?.children??[]).map(text).join('');
+ const h={calls,commands,outputs,host,render(){cursor=0;tree=mod.exports.default({onCommand:c=>commands.push(c),onOutput:o=>outputs.push(o)});for(const n of nodes(tree))if(n.props.ref)n.props.ref.current={clientWidth:800,clientHeight:300};effects.splice(0).forEach(fn=>fn());return tree;},button(label){const n=nodes(tree).find(n=>n.type==='button'&&(n.props['aria-label']===label||text(n)===label));assert.ok(n,label);return n.props;},get term(){return terminal;},get late(){return late;},unmount(){closed=true;for(const s of slots)s?.cleanup?.();}};h.render();h.render();return h;
+}
+test('terminal/explanation schemas reject absent, malformed and oversized data; empty terminal output is valid',()=>{
+ assert.equal(terminalReceipt({output:''}),'');for(const v of [null,{}, {output:42},{output:'x'.repeat(16001)}])assert.throws(()=>terminalReceipt(v));for(const v of [null,{}, {explanation:' '},{explanation:42},{explanation:'x'.repeat(16001)}])assert.throws(()=>commandExplanationReceipt(v));assert.equal(commandExplanationReceipt({explanation:'Fixture'}),'Fixture');
+});
+test('actual terminal serializes input, uses latest successful bounded history and emits evidence only after confirmation',async()=>{
+ const gates=[deferred(),deferred()];const h=fixture(()=>gates[h.calls.length-1].promise);await h.term.input('pwd');const first=h.term.input('\r');assert.equal(h.calls.length,1);await h.term.input('ignored');await h.term.input('\r');assert.equal(h.calls.length,1);assert.deepEqual(h.commands,[]);gates[0].resolve(Response.json({output:'/fixture'}));await first;h.render();await h.term.input('ls');const second=h.term.input('\r');assert.deepEqual(h.calls[1].body.history,[{command:'pwd',output:'/fixture'}]);gates[1].resolve(Response.json({output:'a\nb'}));await second;assert.deepEqual(h.commands,['pwd','ls']);assert.deepEqual(h.outputs,['/fixture','a\r\nb']);h.unmount();
+});
+test('actual terminal HTTP/JSON/schema failures produce no evidence or history and permit explicit next command',async()=>{
+ for(const response of [new Response('{}',{status:503}),new Response('bad'),Response.json({error:'failure'})]){const h=fixture(async()=>response);await h.term.input('pwd');await h.term.input('\r');h.render();assert.deepEqual(h.commands,[]);assert.deepEqual(h.outputs,[]);assert.ok(h.calls.length===1);h.unmount();}
+});
+test('actual terminal unmount aborts command and suppresses disposed writes, evidence and finalizer',async()=>{
+ const gate=deferred(),h=fixture(()=>gate.promise);await h.term.input('pwd');const pending=h.term.input('\r');h.unmount();assert.equal(h.calls[0].init.signal.aborted,true);gate.resolve(Response.json({output:'late'}));await pending;assert.deepEqual(h.outputs,[]);assert.equal(h.late,0);
+});
+test('actual terminal cancellation allows new request; stale completion cannot publish or unlock it',async()=>{
+ const gates=[deferred(),deferred()];const h=fixture(()=>gates[h.calls.length-1].promise);await h.term.input('old');const old=h.term.input('\r');h.render();h.button('Cancel command request').onClick();await h.term.input('new');const next=h.term.input('\r');gates[0].resolve(Response.json({output:'old result'}));await old;h.render();assert.deepEqual(h.outputs,[]);assert.ok(h.button('Cancel command request'));gates[1].resolve(Response.json({output:'new result'}));await next;assert.deepEqual(h.commands,['new']);h.unmount();
+});
+test('actual explanation close aborts and ignores late result',async()=>{
+ const gate=deferred();const h=fixture(async path=>path==='/api/terminal'?Response.json({output:'fixture'}):gate.promise);await h.term.input('pwd');await h.term.input('\r');h.render();const pending=h.button('Explain Command with AI').onClick();h.render();h.button('Close command explanation').onClick();assert.equal(h.calls[1].init.signal.aborted,true);gate.resolve(Response.json({explanation:'late'}));await pending;h.render();assert.equal(h.commands.length,1);h.unmount();
+});
