@@ -182,23 +182,6 @@ export default function ModuleView() {
     }, 250);
   };
 
-  const toggleComplete = async () => {
-    const newState = !completed;
-    setCompleted(newState);
-    try {
-      await apiFetch('/api/progress', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ module_id: id, completed: newState })
-      });
-      if (newState) {
-        triggerReward();
-      }
-    } catch (err) {
-      console.error(err);
-      setCompleted(!newState); // revert on error
-    }
-  };
 
   const handleNewChat = async () => {
     try {
@@ -397,13 +380,13 @@ export default function ModuleView() {
                 <h1 className="text-4xl font-bold mb-3 tracking-tight">{module.title[lang]}</h1>
                 <p className="text-zinc-400 text-lg leading-relaxed max-w-2xl">{module.description[lang]}</p>
               </div>
-              <button 
-                onClick={toggleComplete}
-                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium transition-all duration-300 shadow-lg shrink-0 ${completed ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/30' : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700 border border-white/10 hover:border-white/20'}`}
+              <div
+                title={completed ? undefined : t('module.complete_hint')}
+                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium shadow-lg shrink-0 ${completed ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-zinc-800 text-zinc-400 border border-white/10'}`}
               >
                 {completed ? <CheckCircle2 className="w-5 h-5" /> : <Circle className="w-5 h-5" />}
-                {completed ? t('module.completed') : t('module.mark_complete')}
-              </button>
+                {completed ? t('module.completed') : t('module.not_completed')}
+              </div>
             </div>
 
             <div className="space-y-8">

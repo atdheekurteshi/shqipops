@@ -6,11 +6,13 @@ import ReactMarkdown from 'react-markdown';
 import confetti from 'canvas-confetti';
 import { useLanguage } from '../contexts/LanguageContext';
 import { apiFetch } from '../services/api';
+import { useToast } from '../contexts/ToastContext';
 import { DashboardSkeleton } from '../components/SkeletonLoader';
 import { KosovoDevOpsAvatar } from '../components/KosovoDevOpsAvatar';
 
 export default function Dashboard() {
   const [user, setUser] = useState<any>(null);
+  const { showToast } = useToast();
   const [progress, setProgress] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
@@ -92,21 +94,29 @@ export default function Dashboard() {
         return;
       }
       
-      if (data.success) {
-        setShowSuccessModal(true);
-        // Refresh user data to show PRO status
-        const userRes = await apiFetch('/api/auth/me');
-        const userData = await userRes.json();
-        setUser(userData.user);
-      }
+      showToast(data.error || 'Payments are temporarily unavailable', { type: 'error' });
     } catch (err) {
       console.error(err);
+      showToast('Payments are temporarily unavailable', { type: 'error' });
     }
   };
 
   useEffect(() => {
     if (searchParams.get('payment') === 'success') {
       setShowSuccessModal(true);
+      // PRO is granted by the Stripe webhook, which can land a few seconds after the redirect.
+      let attempts = 0;
+      const refresh: any = setInterval(async () => {
+        attempts += 1;
+        try {
+          const userRes = await apiFetch('/api/auth/me');
+          const userData = await userRes.json();
+          if (userData.user) setUser(userData.user);
+          if (userData.user?.is_contributor || attempts >= 10) clearInterval(refresh);
+        } catch {
+          if (attempts >= 10) clearInterval(refresh);
+        }
+      }, 2000);
       const duration = 3 * 1000;
       const animationEnd = Date.now() + duration;
       const defaults = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 100 };
@@ -125,7 +135,7 @@ export default function Dashboard() {
         confetti(Object.assign({}, defaults, { particleCount, origin: { x: randomInRange(0.7, 0.9), y: Math.random() - 0.2 } }));
       }, 250);
 
-      return () => clearInterval(interval);
+      return () => { clearInterval(interval); clearInterval(refresh); };
     }
   }, [searchParams]);
 
