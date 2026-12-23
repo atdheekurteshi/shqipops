@@ -1,5 +1,4 @@
 import express from 'express';
-import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import fs from 'fs';
 import Database from 'better-sqlite3';
@@ -38,6 +37,10 @@ app.use(cookieParser());
 
 // Database setup
 const db = new Database(process.env.DB_PATH || 'devops.db');
+// WAL is required by Litestream, which streams the database to off-site storage (see DEPLOY.md).
+// busy_timeout makes writes wait for its short checkpoint locks instead of failing.
+db.pragma('journal_mode = WAL');
+db.pragma('busy_timeout = 5000');
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
@@ -446,6 +449,17 @@ app.get('/api/leaderboard', (req, res) => {
   res.json({ leaderboard });
 });
 
+// Liveness check for the hosting platform. Called every few seconds, so it only touches the
+// database; /api/health also calls Gemini, which costs money on every request.
+app.get('/healthz', (req, res) => {
+  try {
+    db.prepare('SELECT 1').get();
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(503).json({ ok: false });
+  }
+});
+
 app.get('/api/health', async (req, res) => {
   const checks: any = {
     database: false,
@@ -688,22 +702,34 @@ app.post('/api/ai/roadmap', authenticate, async (req: any, res) => {
 
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.join(process.cwd(), 'dist');
+    const distPath = path.join(process.cwd(), 'dist', 'client');
     app.use(express.static(distPath));
     app.get('*', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
+
+  // On deploy or restart, let in-flight requests finish, then close the database cleanly.
+  const shutdown = () => {
+    server.close(() => {
+      db.close();
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
 startServer();
