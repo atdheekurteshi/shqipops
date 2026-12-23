@@ -139,7 +139,7 @@ function ModuleContent() {
   const renderedSubmissionContext=JSON.stringify([githubUrl,explanation,terminalOutput]);
   submissionContext.current=renderedSubmissionContext;
   auditContext.current=JSON.stringify([id,lang,githubUrl,explanation,terminalOutput]);
-  quizContext.current=JSON.stringify([id,lang,activeLesson?.topic[lang]]);
+  quizContext.current=JSON.stringify([id,lang,activeLesson?.title[lang]]);
   const renderedAuditContext=auditContext.current,renderedQuizContext=quizContext.current;
   const auditTool=useMemo(()=>createModuleAiSlot(apiFetch,()=>auditContext.current,reviewReceipt,{busy:setIsAuditing,error:setAuditError,result:setAiAuditResult},'AI pre-review was not confirmed. Your draft is kept. Retry explicitly; this is not instructor approval.'),[id]);
   const quizTool=useMemo(()=>createModuleAiSlot(apiFetch,()=>quizContext.current,quizReceipt,{busy:setIsQuizLoading,error:setQuizError,result:setQuizQuestions},'Quiz could not be loaded. Retry explicitly or close the quiz.'),[id]);
@@ -155,7 +155,7 @@ function ModuleContent() {
   currentQuizView.current=renderedQuizView;
   const ownsQuizContext=()=>canWriteDraft()&&currentQuizView.current===renderedQuizView&&quizContext.current===renderedQuizView.context;
   const ownsQuizView=()=>renderedQuizView.open&&ownsQuizContext();
-  const requestQuiz=()=>quizTool.run('/api/ai/quiz',{moduleTitle:module ? module.title[lang] : id,topic:activeLesson ? activeLesson.topic[lang] : id,language:lang});
+  const requestQuiz=()=>quizTool.run('/api/ai/quiz',{moduleTitle:module ? module.title[lang] : id,topic:activeLesson ? activeLesson.title[lang] : id,language:lang});
   const handleOpenQuiz=()=>{
     if(renderedQuizView.open||!ownsQuizContext())return;
     currentQuizView.current=null;
