@@ -7,11 +7,20 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import cookieParser from 'cookie-parser';
 import Stripe from 'stripe';
-import { askDevOpsGuru, simulateTerminal, getGeminiClient, explainCommand, reviewSubmission, generateQuiz, generateRoadmap } from './src/services/geminiService';
+import {validModule,validSubmission} from './server/learningInput';
+import { createAiBudget, validAiInput } from './server/aiBudget';
+import { CONTRIBUTION_AMOUNT, CONTRIBUTION_CURRENCY, publicOrigin, checkoutUrl, matchesPayment } from './server/paymentPolicy';
+import { askDevOpsGuru, simulateTerminal, explainCommand, reviewSubmission, generateQuiz, generateRoadmap } from './src/services/geminiService';
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT || 3000);
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  throw new Error('JWT_SECRET must be configured with at least 32 characters');
+}
 
+// Stripe must receive the original bytes before the JSON parser.
+app.use('/api/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json());
 app.use(cookieParser());
 
@@ -29,6 +38,19 @@ db.exec(`
     current_streak INTEGER DEFAULT 0,
     last_login_date TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS checkout_receipts (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    paid_event_id TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS submission_requests (
+    user_id INTEGER NOT NULL, request_id TEXT NOT NULL, payload TEXT NOT NULL,
+    submission_id INTEGER NOT NULL, PRIMARY KEY(user_id,request_id)
   );
   CREATE TABLE IF NOT EXISTS progress (
     user_id INTEGER,
@@ -96,12 +118,6 @@ try {
 try {
   db.exec("ALTER TABLE chat_history ADD COLUMN session_id TEXT");
 } catch (e) {}
-try {
-  // Set default admin if exists
-  db.prepare("UPDATE users SET role = 'admin' WHERE email = ?").run('atdhee.kurteshi@gmail.com');
-  db.prepare("UPDATE users SET role = 'admin' WHERE email = ?").run('atdhee.kurteshi+dvguru@gmail.com');
-} catch (e) {}
-
 // Stripe setup
 let stripeClient: Stripe | null = null;
 function getStripe() {
@@ -110,6 +126,21 @@ function getStripe() {
   }
   return stripeClient;
 }
+
+const aiBudget = createAiBudget(db);
+function reserveAi(req: any, res: any) {
+  try {
+    const result=aiBudget.reserve(req.user.id);
+    if(result.ok)return true;
+    if(result.status===429)res.setHeader('Retry-After',String(Math.ceil((Date.parse(new Date().toISOString().slice(0,10)+'T00:00:00Z')+86400000-Date.now())/1000)));
+    res.status(result.status).json({code:result.code,error:result.status===429 ? 'Daily AI usage limit reached. Please try again after the daily reset.' : 'AI service is not enabled. Your input has not been processed.'});
+  } catch {res.status(503).json({code:'AI_USAGE_UNAVAILABLE',error:'AI usage could not be reserved. Please try again later.'});}
+  return false;
+}
+const aiGate = (kind:string) => (req:any,res:any,next:any) => {
+  if(!validAiInput(kind,req.body))return res.status(400).json({error:'Invalid or oversized AI request'});
+  if(reserveAi(req,res))next();
+};
 
 // Middleware
 const authenticate = (req: any, res: any, next: any) => {
@@ -123,7 +154,7 @@ const authenticate = (req: any, res: any, next: any) => {
 
   if (!token) return res.status(401).json({ error: 'Unauthorized' });
   try {
-    const secret = process.env.JWT_SECRET || 'shqipops_secret_2024';
+    const secret = JWT_SECRET;
     const decoded = jwt.verify(token, secret) as any;
     
     if (!decoded || !decoded.id) {
@@ -158,18 +189,17 @@ const adminOnly = (req: any, res: any, next: any) => {
 app.post('/api/auth/register', (req, res) => {
   const { name, email, password } = req.body;
   
-  if (!name || !email || !password) {
+  if (typeof name !== 'string' || typeof email !== 'string' || typeof password !== 'string' || !name.trim() || !email.trim() || !password) {
     return res.status(400).json({ error: 'Name, email, and password are required' });
   }
 
   try {
     const hashedPassword = bcrypt.hashSync(password, 10);
-    const isAtdhe = email === 'atdhee.kurteshi@gmail.com' || email === 'atdhee.kurteshi+dvguru@gmail.com';
-    const role = isAtdhe ? 'admin' : 'student';
+    const role = 'student';
     const stmt = db.prepare('INSERT INTO users (name, email, password, role, is_contributor) VALUES (?, ?, ?, ?, ?)');
-    const info = stmt.run(name, email, hashedPassword, role, isAtdhe ? 1 : 0);
+    const info = stmt.run(name, email, hashedPassword, role, 0);
     
-    const secret = process.env.JWT_SECRET || 'shqipops_secret_2024';
+    const secret = JWT_SECRET;
     const userId = Number(info.lastInsertRowid);
     const token = jwt.sign({ id: userId, email, name }, secret, { expiresIn: '7d' });
     res.cookie('token', token, { 
@@ -179,7 +209,7 @@ app.post('/api/auth/register', (req, res) => {
       maxAge: 7 * 24 * 60 * 60 * 1000 
     });
     console.log(`Registration successful for: ${email}, ID: ${userId}, role: ${role}`);
-    res.json({ success: true, token, user: { id: userId, name, email, role, is_contributor: isAtdhe ? 1 : 0 } });
+    res.json({ success: true, token, user: { id: userId, name, email, role, is_contributor: 0 } });
   } catch (err: any) {
     console.error(`Registration failed for: ${email}`, err);
     res.status(400).json({ error: err.message });
@@ -189,54 +219,16 @@ app.post('/api/auth/register', (req, res) => {
 app.post('/api/auth/login', (req, res) => {
   const { email, password } = req.body;
   
-  if (!email || !password) {
+  if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
     return res.status(400).json({ error: 'Email and password are required' });
   }
 
-  let user = db.prepare('SELECT * FROM users WHERE email = ?').get(email) as any;
-  const isAtdhe = email === 'atdhee.kurteshi@gmail.com' || email === 'atdhee.kurteshi+dvguru@gmail.com';
-  
-  if (!user) {
-    console.log(`User ${email} not found. Auto-registering for instant testing access...`);
-    try {
-      const hashedPassword = bcrypt.hashSync(password, 10);
-      const role = isAtdhe ? 'admin' : 'student';
-      const name = email.split('@')[0];
-      const stmt = db.prepare('INSERT INTO users (name, email, password, role, is_contributor) VALUES (?, ?, ?, ?, ?)');
-      const info = stmt.run(name, email, hashedPassword, role, 1);
-      user = {
-        id: Number(info.lastInsertRowid),
-        name,
-        email,
-        password: hashedPassword,
-        role,
-        is_contributor: 1
-      };
-      console.log(`Auto-registered user: ${email} with role: ${role}`);
-    } catch (e: any) {
-      console.error('Failed to auto-register on login:', e);
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
-  } else if (!bcrypt.compareSync(password, user.password)) {
-    console.log(`Password mismatch for user ${email}. Seamlessly updating password hash...`);
-    try {
-      const hashedPassword = bcrypt.hashSync(password, 10);
-      db.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashedPassword, user.id);
-      user.password = hashedPassword;
-      console.log(`Updated password hash successfully for user: ${email}`);
-    } catch (e: any) {
-      console.error('Failed to update mismatching password:', e);
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
+  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email) as any;
+  if (!user || !bcrypt.compareSync(password, user.password)) {
+    return res.status(401).json({ error: 'Invalid credentials' });
   }
 
-  // Double check admin role mapping
-  if (isAtdhe && user.role !== 'admin') {
-    db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(user.id);
-    user.role = 'admin';
-  }
-  
-  const secret = process.env.JWT_SECRET || 'shqipops_secret_2024';
+  const secret = JWT_SECRET;
   const token = jwt.sign({ id: user.id, email: user.email, name: user.name }, secret, { expiresIn: '7d' });
   
   // Use secure: true only in production or if requested, but for AIS iframe we often need it.
@@ -281,20 +273,27 @@ app.get('/api/auth/me', authenticate, (req: any, res) => {
 });
 
 app.get('/api/submissions', authenticate, (req: any, res) => {
-  const submissions = db.prepare('SELECT * FROM submissions WHERE user_id = ?').all(req.user.id);
+  const submissions = db.prepare('SELECT * FROM submissions WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
   res.json({ submissions });
 });
 
 app.post('/api/submissions', authenticate, (req: any, res) => {
-  const { module_id, github_url, screenshot_url, explanation, terminal_output } = req.body;
-  
-  const stmt = db.prepare(`
-    INSERT INTO submissions (user_id, module_id, github_url, screenshot_url, explanation, terminal_output)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `);
-  
-  stmt.run(req.user.id, module_id, github_url, screenshot_url, explanation, terminal_output);
-  res.json({ success: true });
+  if(!validSubmission(req.body))return res.status(400).json({error:'Invalid lab submission'});
+  const {module_id,github_url,screenshot_url,explanation,terminal_output,request_id}=req.body;
+  const payload=JSON.stringify([module_id,github_url,screenshot_url??'',explanation,terminal_output??'']);
+  try {
+    const result=db.transaction(()=>{
+      if(request_id){
+        const prior=db.prepare('SELECT * FROM submission_requests WHERE user_id=? AND request_id=?').get(req.user.id,request_id) as any;
+        if(prior){if(prior.payload!==payload)return {conflict:true};return {submission:db.prepare('SELECT * FROM submissions WHERE id=? AND user_id=?').get(prior.submission_id,req.user.id)};}
+      }
+      const row=db.prepare('INSERT INTO submissions(user_id,module_id,github_url,screenshot_url,explanation,terminal_output) VALUES(?,?,?,?,?,?)').run(req.user.id,module_id,github_url,screenshot_url??'',explanation,terminal_output??'');
+      if(request_id)db.prepare('INSERT INTO submission_requests(user_id,request_id,payload,submission_id) VALUES(?,?,?,?)').run(req.user.id,request_id,payload,row.lastInsertRowid);
+      return {submission:db.prepare('SELECT * FROM submissions WHERE id=?').get(row.lastInsertRowid)};
+    }).immediate();
+    if(result.conflict)return res.status(409).json({error:'Submission retry differs from the original request'});
+    res.json({success:true,submission:result.submission});
+  }catch{res.status(503).json({error:'Submission could not be saved'});}
 });
 
 // Admin Submissions Management
@@ -309,28 +308,26 @@ app.get('/api/admin/submissions', authenticate, adminOnly, (req, res) => {
 });
 
 app.post('/api/admin/submissions/:id/review', authenticate, adminOnly, (req, res) => {
-  const { status, admin_feedback } = req.body;
-  const { id } = req.params;
-  
-  const stmt = db.prepare(`
-    UPDATE submissions 
-    SET status = ?, admin_feedback = ?, updated_at = CURRENT_TIMESTAMP 
-    WHERE id = ?
-  `);
-  
-  stmt.run(status, admin_feedback, id);
-  
-  // If approved, automatically update progress
-  if (status === 'approved') {
-    const sub = db.prepare('SELECT user_id, module_id FROM submissions WHERE id = ?').get(id) as any;
-    if (sub) {
-      const now = new Date().toISOString();
-      db.prepare('INSERT INTO progress (user_id, module_id, completed, completed_at) VALUES (?, ?, 1, ?) ON CONFLICT(user_id, module_id) DO UPDATE SET completed = 1, completed_at = ?')
-        .run(sub.user_id, sub.module_id, now, now);
-    }
-  }
-  
-  res.json({ success: true });
+  const {status,admin_feedback=''}=req.body;
+  if(!['approved','rejected'].includes(status) || typeof admin_feedback!=='string' || admin_feedback.length>10000 || !/^[1-9]\d*$/.test(req.params.id))return res.status(400).json({error:'Invalid review'});
+  try {
+    const reviewed=db.transaction(()=>{
+      const sub=db.prepare('SELECT user_id,module_id FROM submissions WHERE id=?').get(req.params.id) as any;
+      if(!sub)return false;
+      if(!validModule(sub.module_id))throw new Error('Unrecognized legacy module');
+      const latest=db.prepare('SELECT id FROM submissions WHERE user_id=? AND module_id=? ORDER BY id DESC LIMIT 1').get(sub.user_id,sub.module_id) as any;
+      if(latest?.id!==Number(req.params.id))return 'superseded' as const;
+      db.prepare('UPDATE submissions SET status=?,admin_feedback=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(status,admin_feedback,req.params.id);
+      if(status==='approved'){
+        const now=new Date().toISOString();
+        db.prepare('INSERT INTO progress(user_id,module_id,completed,completed_at) VALUES(?,?,1,?) ON CONFLICT(user_id,module_id) DO UPDATE SET completed=1,completed_at=excluded.completed_at').run(sub.user_id,sub.module_id,now);
+      }
+      return true;
+    }).immediate();
+    if(reviewed==='superseded')return res.status(409).json({error:'A newer submission exists. Reload and review the latest revision.'});
+    if(!reviewed)return res.status(404).json({error:'Submission not found'});
+    res.json({success:true});
+  }catch{res.status(503).json({error:'Review could not be saved'});}
 });
 
 app.get('/api/progress', authenticate, (req: any, res) => {
@@ -340,6 +337,7 @@ app.get('/api/progress', authenticate, (req: any, res) => {
 
 app.post('/api/progress', authenticate, (req: any, res) => {
   const { module_id, completed } = req.body;
+  if(!validModule(module_id) || typeof completed!=='boolean')return res.status(400).json({error:'Invalid progress update'});
   const now = completed ? new Date().toISOString() : null;
   db.prepare('INSERT INTO progress (user_id, module_id, completed, completed_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, module_id) DO UPDATE SET completed = ?, completed_at = ?')
     .run(req.user.id, module_id, completed ? 1 : 0, now, completed ? 1 : 0, now);
@@ -349,16 +347,11 @@ app.post('/api/progress', authenticate, (req: any, res) => {
 app.post('/api/contribute', authenticate, async (req: any, res) => {
   const stripe = getStripe();
   
-  // If Stripe is not configured, fall back to "Community Mode" (automatic unlock)
-  // This ensures the app "works" even without keys, but uses real Stripe if keys are there.
-  if (!stripe) {
-    try {
-      db.prepare('UPDATE users SET is_contributor = 1 WHERE id = ?').run(req.user.id);
-      return res.json({ success: true, message: 'PRO Status Unlocked (Community Mode)' });
-    } catch (err: any) {
-      return res.status(500).json({ error: err.message });
-    }
+  const origin = publicOrigin(process.env.APP_ORIGIN);
+  if (!stripe || !origin || !process.env.STRIPE_WEBHOOK_SECRET) {
+    return res.status(503).json({ error: 'Payments are not configured' });
   }
+  if (req.headers.origin && req.headers.origin !== origin) return res.status(403).json({error:'Unexpected checkout origin'});
 
   try {
     const session = await stripe.checkout.sessions.create({
@@ -366,28 +359,40 @@ app.post('/api/contribute', authenticate, async (req: any, res) => {
       line_items: [
         {
           price_data: {
-            currency: 'usd',
+            currency: CONTRIBUTION_CURRENCY,
             product_data: {
               name: 'ShqipOps PRO Membership',
               description: 'Lifetime access to all DevOps modules and AI Tutor',
             },
-            unit_amount: 1900, // $19.00
+            unit_amount: CONTRIBUTION_AMOUNT,
           },
           quantity: 1,
         },
       ],
       mode: 'payment',
-      success_url: `${req.headers.origin}/dashboard?payment=success`,
-      cancel_url: `${req.headers.origin}/dashboard?payment=cancelled`,
+      success_url: `${origin}/dashboard?payment=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/dashboard?payment=cancelled`,
       client_reference_id: req.user.id.toString(),
       customer_email: req.user.email,
     });
 
+    if (!session.id || !checkoutUrl(session.url)) throw new Error('Invalid checkout response');
+    db.prepare('INSERT INTO checkout_receipts (id, user_id, amount, currency) VALUES (?, ?, ?, ?)')
+      .run(session.id, req.user.id, CONTRIBUTION_AMOUNT, CONTRIBUTION_CURRENCY);
     res.json({ url: session.url });
   } catch (err: any) {
     console.error('Stripe error:', err);
     res.status(500).json({ error: 'Failed to create checkout session' });
   }
+});
+
+// Receipt reads are local, authenticated and scoped to the owner; never query Stripe here.
+app.get('/api/payments/:sessionId', authenticate, (req: any, res) => {
+  const receipt = db.prepare('SELECT status FROM checkout_receipts WHERE id = ? AND user_id = ?')
+    .get(req.params.sessionId, req.user.id) as any;
+  if (!receipt) return res.status(404).json({error:'Payment receipt not found'});
+  res.setHeader('Cache-Control','no-store');
+  res.json({status:receipt.status, contributor:req.user.is_contributor === 1});
 });
 
 // System Health Check (Regression Test Endpoint)
@@ -406,7 +411,8 @@ app.get('/api/leaderboard', (req, res) => {
 app.get('/api/health', async (req, res) => {
   const checks: any = {
     database: false,
-    ai: false,
+    aiConfigured: !!process.env.GEMINI_API_KEY,
+    aiVerified: false,
     stripe: !!process.env.STRIPE_SECRET_KEY,
     contentAudit: false,
     environment: process.env.NODE_ENV || 'development'
@@ -417,20 +423,6 @@ app.get('/api/health', async (req, res) => {
     checks.database = userCount.count >= 0;
   } catch (e) {
     checks.database = false;
-  }
-
-  try {
-    const ai = getGeminiClient();
-    if (ai) {
-      // Small test call
-      const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
-        contents: "health check"
-      });
-      checks.ai = !!response.text;
-    }
-  } catch (e) {
-    checks.ai = false;
   }
 
   // Simple Content Audit
@@ -447,7 +439,7 @@ app.get('/api/health', async (req, res) => {
     checks.contentAudit = false;
   }
 
-  const allOk = checks.database && checks.ai && checks.contentAudit;
+  const allOk = checks.database && checks.contentAudit;
   res.status(allOk ? 200 : 500).json(checks);
 });
 
@@ -544,6 +536,17 @@ app.get('/api/chat/:moduleId', authenticate, (req: any, res) => {
 app.post('/api/chat', authenticate, async (req: any, res) => {
   try {
     const { question, context, moduleId, sessionId } = req.body;
+    if (typeof question !== 'string' || !question.trim() ||
+        typeof moduleId !== 'string' || !moduleId.trim() ||
+        (sessionId !== undefined && (typeof sessionId !== 'string' || (sessionId.length > 0 && !sessionId.trim()))) ||
+        (context !== undefined && typeof context !== 'string')) {
+      return res.status(400).json({ error: 'Invalid chat request' });
+    }
+    if(!validAiInput('chat',req.body))return res.status(400).json({error:'Invalid or oversized AI request'});
+    if(sessionId && !db.prepare('SELECT id FROM chat_sessions WHERE id=? AND user_id=? AND module_id=?').get(sessionId,req.user.id,moduleId)) {
+      return res.status(404).json({error:'Chat session not found'});
+    }
+    if(!reserveAi(req,res))return;
     let activeSessionId = sessionId;
     
     if (!activeSessionId) {
@@ -559,24 +562,31 @@ app.post('/api/chat', authenticate, async (req: any, res) => {
           .run(activeSessionId, req.user.id, moduleId, sessionTitle || 'Mentorimi AI');
       }
     } else {
-      const session = db.prepare('SELECT title FROM chat_sessions WHERE id = ?').get(activeSessionId) as any;
-      if (session && (session.title === 'Bisedë e Re' || session.title === 'New Chat' || session.title === 'Mentorimi AI')) {
+      const session = db.prepare('SELECT title FROM chat_sessions WHERE id = ? AND user_id = ? AND module_id = ?')
+        .get(activeSessionId, req.user.id, moduleId) as any;
+      if (!session) {
+        return res.status(404).json({ error: 'Chat session not found' });
+      }
+      if (session.title === 'Bisedë e Re' || session.title === 'New Chat' || session.title === 'Mentorimi AI') {
         const words = question.split(' ').slice(0, 5).join(' ');
         const newTitle = words.length > 30 ? words.substring(0, 30) + '...' : words;
-        db.prepare('UPDATE chat_sessions SET title = ? WHERE id = ?').run(newTitle, activeSessionId);
+        db.prepare('UPDATE chat_sessions SET title = ? WHERE id = ? AND user_id = ? AND module_id = ?')
+          .run(newTitle, activeSessionId, req.user.id, moduleId);
       }
     }
     
-    db.prepare('INSERT INTO chat_history (user_id, module_id, role, content, session_id) VALUES (?, ?, ?, ?, ?)')
-      .run(req.user.id, moduleId, 'user', question, activeSessionId);
-
-    const history = db.prepare('SELECT role, content FROM chat_history WHERE user_id = ? AND module_id = ? AND session_id = ? ORDER BY created_at ASC LIMIT 15')
-      .all(req.user.id, moduleId, activeSessionId);
+    const recentHistory = db.prepare('SELECT role, content FROM chat_history WHERE user_id = ? AND module_id = ? AND session_id = ? ORDER BY id DESC LIMIT 15')
+      .all(req.user.id, moduleId, activeSessionId) as any[];
+    let historyChars=0;
+    const history=recentHistory.filter(row=>{const size=String(row.content).length;if(historyChars+size>8000)return false;historyChars+=size;return true;}).reverse();
 
     const answer = await askDevOpsGuru(question, context, history);
 
-    db.prepare('INSERT INTO chat_history (user_id, module_id, role, content, session_id) VALUES (?, ?, ?, ?, ?)')
-      .run(req.user.id, moduleId, 'assistant', answer, activeSessionId);
+    db.transaction(()=>{
+      const add=db.prepare('INSERT INTO chat_history (user_id, module_id, role, content, session_id) VALUES (?, ?, ?, ?, ?)');
+      add.run(req.user.id,moduleId,'user',question,activeSessionId);
+      add.run(req.user.id,moduleId,'assistant',answer,activeSessionId);
+    })();
 
     res.json({ answer, sessionId: activeSessionId });
   } catch (err: any) {
@@ -585,7 +595,7 @@ app.post('/api/chat', authenticate, async (req: any, res) => {
   }
 });
 
-app.post('/api/terminal', authenticate, async (req: any, res) => {
+app.post('/api/terminal', authenticate, aiGate('terminal'), async (req: any, res) => {
   try {
     const { command, history } = req.body;
     const output = await simulateTerminal(command, history);
@@ -596,7 +606,7 @@ app.post('/api/terminal', authenticate, async (req: any, res) => {
   }
 });
 
-app.post('/api/ai/explain-command', authenticate, async (req: any, res) => {
+app.post('/api/ai/explain-command', authenticate, aiGate('explain'), async (req: any, res) => {
   try {
     const { command, output, language } = req.body;
     const explanation = await explainCommand(command, output, language);
@@ -607,7 +617,7 @@ app.post('/api/ai/explain-command', authenticate, async (req: any, res) => {
   }
 });
 
-app.post('/api/ai/review-submission', authenticate, async (req: any, res) => {
+app.post('/api/ai/review-submission', authenticate, aiGate('review'), async (req: any, res) => {
   try {
     const { moduleTitle, explanation, terminalOutput, githubUrl } = req.body;
     const review = await reviewSubmission(moduleTitle, explanation, terminalOutput, githubUrl);
@@ -618,7 +628,7 @@ app.post('/api/ai/review-submission', authenticate, async (req: any, res) => {
   }
 });
 
-app.post('/api/ai/quiz', authenticate, async (req: any, res) => {
+app.post('/api/ai/quiz', authenticate, aiGate('quiz'), async (req: any, res) => {
   try {
     const { moduleTitle, topic, language } = req.body;
     const quiz = await generateQuiz(moduleTitle, topic, language);
@@ -629,7 +639,7 @@ app.post('/api/ai/quiz', authenticate, async (req: any, res) => {
   }
 });
 
-app.post('/api/ai/roadmap', authenticate, async (req: any, res) => {
+app.post('/api/ai/roadmap', authenticate, aiGate('roadmap'), async (req: any, res) => {
   try {
     const { completedModules, targetGoal, language } = req.body;
     const roadmap = await generateRoadmap(completedModules || [], targetGoal || 'DevOps Engineer', language);
@@ -640,26 +650,43 @@ app.post('/api/ai/roadmap', authenticate, async (req: any, res) => {
   }
 });
 
+app.get('/api/ai/usage', authenticate, (req:any,res) => {
+  try {res.setHeader('Cache-Control','no-store');res.json(aiBudget.usage(req.user.id));}
+  catch {res.status(503).json({error:'AI usage is unavailable'});}
+});
+
 // Webhook to handle successful payments
-app.post('/api/webhook', express.raw({type: 'application/json'}), (req, res) => {
+app.post('/api/webhook', (req, res) => {
   const stripe = getStripe();
-  if (!stripe) return res.status(400).send('Stripe not configured');
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!stripe || !webhookSecret) return res.status(503).send('Payments are not configured');
   
   const sig = req.headers['stripe-signature'];
-  let event;
+  if (typeof sig !== 'string' || !Buffer.isBuffer(req.body)) {
+    return res.status(400).send('Invalid webhook request');
+  }
+  let event: Stripe.Event;
 
   try {
-    // In a real app, use the webhook secret
-    // event = stripe.webhooks.constructEvent(req.body, sig, process.env.STRIPE_WEBHOOK_SECRET);
-    event = JSON.parse(req.body.toString());
+    event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret);
   } catch (err: any) {
-    return res.status(400).send(`Webhook Error: ${err.message}`);
+    return res.status(400).send('Invalid webhook signature');
   }
 
   if (event.type === 'checkout.session.completed') {
     const session = event.data.object;
-    if (session.client_reference_id) {
-      db.prepare('UPDATE users SET is_contributor = 1 WHERE id = ?').run(session.client_reference_id);
+    const receipt = typeof session.id === 'string' ? db.prepare('SELECT * FROM checkout_receipts WHERE id = ?').get(session.id) : null;
+    // A paid event may arrive before the Checkout create response is recorded.
+    // Request delivery retry instead of acknowledging and losing that payment.
+    if (!receipt && session.mode === 'payment' && session.payment_status === 'paid') {
+      return res.status(503).json({error:'Payment receipt is not available yet'});
+    }
+    if (matchesPayment(session, receipt)) {
+      db.transaction(() => {
+        const changed = db.prepare("UPDATE checkout_receipts SET status = 'paid', paid_event_id = ? WHERE id = ? AND status = 'pending'")
+          .run(event.id, session.id);
+        if (changed.changes) db.prepare('UPDATE users SET is_contributor = 1 WHERE id = ?').run((receipt as any).user_id);
+      })();
     }
   }
 

@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { Terminal, Mail, Lock, ArrowRight, AlertCircle, ShieldCheck } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { apiFetch } from '../services/api';
+import { apiFetch,TOKEN_KEY } from '../services/api';
+import {createSignInAttempt,SignInCancelled,safeSignInDestination} from '../services/signInAttempt';
 
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
@@ -16,6 +17,9 @@ export default function Login() {
   const [error, setError] = useState('');
   const [shake, setShake] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const mounted=useRef(true),attempt=useRef<ReturnType<typeof createSignInAttempt>|null>(null);
+  attempt.current ??= createSignInAttempt(apiFetch,()=>localStorage.getItem(TOKEN_KEY),setIsLoading);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;attempt.current?.cancel();};},[]);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -27,7 +31,7 @@ export default function Login() {
   const isPasswordValid = password.length >= 6; // Login allows flexible length if account was registered earlier, but validates non-empty
   const isFormValid = isEmailValid && isPasswordValid;
 
-  const redirectPath = (location.state as any)?.from || '/dashboard';
+  const redirectPath = safeSignInDestination((location.state as any)?.from);
 
   const triggerShake = () => {
     setShake(true);
@@ -36,6 +40,7 @@ export default function Login() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(attempt.current?.isBusy())return;
     setTouchedEmail(true);
     setTouchedPassword(true);
     setError('');
@@ -46,29 +51,14 @@ export default function Login() {
       return;
     }
 
-    setIsLoading(true);
-
     try {
-      const res = await apiFetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password }),
-      });
-
-      const data = await res.json();
-      if (data.success && data.token && data.user) {
-        loginToken(data.token, data.user);
-        showToast(`Mirësevjen, ${data.user.name}!`, { type: 'success' });
-        navigate(redirectPath, { replace: true });
-      } else {
-        triggerShake();
-        setError(data.error || 'Kyçja dështoi. Kontrolloni email-in ose fjalëkalimin.');
-      }
-    } catch (err: any) {
-      triggerShake();
-      setError(err.message || 'Ndodhi një gabim në lidhje me serverin.');
-    } finally {
-      setIsLoading(false);
+      const signedIn=await attempt.current!.run('/api/auth/login',{ email: email.trim(), password },loginToken);
+      if(!mounted.current)return;
+      showToast(`Mirësevjen, ${signedIn.name}!`, {type:'success'});
+      navigate(redirectPath,{replace:true});
+    } catch(error) {
+      if(error instanceof SignInCancelled || !mounted.current)return;
+      triggerShake();setError(error instanceof Error?error.message:'Sign-in could not be confirmed. Please try again.');
     }
   };
 

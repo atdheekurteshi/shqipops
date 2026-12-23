@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useMemo } from 'react';
 import { Terminal as XTerm } from 'xterm';
 import { FitAddon } from 'xterm-addon-fit';
+import {createModuleAiSlot,terminalReceipt,commandExplanationReceipt} from '../services/moduleAi';
 import { apiFetch } from '../services/api';
 import { Sparkles, X, Loader2, HelpCircle } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
@@ -25,35 +26,20 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
   const [explanation, setExplanation] = useState<string | null>(null);
   const [showExplainModal, setShowExplainModal] = useState(false);
 
-  const handleExplainLastCommand = async () => {
-    if (history.length === 0) return;
-    const lastItem = history[history.length - 1];
-    
-    setIsExplaining(true);
-    setShowExplainModal(true);
-    setExplanation(null);
-
-    try {
-      const res = await apiFetch('/api/ai/explain-command', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          command: lastItem.command,
-          output: lastItem.output,
-          language: lang
-        })
-      });
-      const data = await res.json();
-      setExplanation(data.explanation || 'No explanation generated.');
-    } catch (err) {
-      setExplanation('Failed to generate AI command explanation. Please try again.');
-    } finally {
-      setIsExplaining(false);
-    }
-  };
+  const historyRef=useRef(history),langRef=useRef(lang),callbacks=useRef({onCommand,onOutput});
+  historyRef.current=history;langRef.current=lang;callbacks.current={onCommand,onOutput};
+  const commandBusy=useRef(false),commandEpoch=useRef(0),commandSlot=useRef<ReturnType<typeof createModuleAiSlot<string>>|null>(null);
+  const [isRunning,setIsRunning]=useState(false),[commandError,setCommandError]=useState<string|null>(null),[explainError,setExplainError]=useState<string|null>(null);
+  const explainSlot=useMemo(()=>createModuleAiSlot(apiFetch,()=>JSON.stringify([langRef.current,historyRef.current.at(-1),commandEpoch.current]),commandExplanationReceipt,{busy:setIsExplaining,error:setExplainError,result:setExplanation},'Command explanation was not confirmed. Retry explicitly; simulator output is not verified execution.'),[]);
+  const closeExplanation=()=>{explainSlot.cancel();setIsExplaining(false);setShowExplainModal(false);};
+  useEffect(()=>{explainSlot.cancel();setIsExplaining(false);setExplanation(null);setExplainError(null);return()=>explainSlot.cancel();},[explainSlot,history,lang,isRunning]);
+  const handleExplainLastCommand=()=>{const last=historyRef.current.at(-1);if(!last||commandBusy.current)return;setShowExplainModal(true);return explainSlot.run('/api/ai/explain-command',{command:last.command,output:last.output,language:langRef.current});};
+  const cancelCommand=()=>{commandEpoch.current++;commandSlot.current?.cancel();commandBusy.current=false;setIsRunning(false);setCommandError('Command cancelled. The server may already have processed it; retry explicitly.');xtermRef.current?.write('\r\nstudent@shqipops:~$ ');};
 
   useEffect(() => {
     if (!terminalRef.current) return;
+    let active=true;
+    let pendingCommand="";
 
     const term = new XTerm({
       theme: {
@@ -68,13 +54,23 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
       disableStdin: false,
     });
 
+    const slot=createModuleAiSlot(apiFetch,()=>active?'active':'closed',terminalReceipt,{
+      busy:value=>{commandBusy.current=value;setIsRunning(value);},error:setCommandError,
+      result:output=>{
+        const formattedOutput=output.replace(/\n/g,'\r\n');
+        if(formattedOutput){term.writeln(formattedOutput);callbacks.current.onOutput?.(formattedOutput);}
+        const next=[...historyRef.current,{command:pendingCommand,output}].slice(-20);historyRef.current=next;setHistory(next);callbacks.current.onCommand?.(pendingCommand);
+      },
+    },'Terminal simulation was not confirmed. No output was added to your lab evidence. Retry the command explicitly.');
+    commandSlot.current=slot;
+
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
     
     const safeFit = () => {
       requestAnimationFrame(() => {
         try {
-          if (!term.element) return;
+          if (!active || !term.element) return;
           const core = (term as any)._core;
           if (!core || !core._renderService || !core._renderService.dimensions) return;
           if (terminalRef.current && terminalRef.current.clientWidth > 0 && terminalRef.current.clientHeight > 0) {
@@ -99,7 +95,8 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
     term.writeln('Type a Linux command to begin.');
     term.write('\r\n\x1b[1;32mstudent@shqipops\x1b[0m:\x1b[1;34m~\x1b[0m$ ');
 
-    term.onData(async (e) => {
+    const inputSubscription=term.onData(async (e) => {
+      if(!active||commandBusy.current)return;
       switch (e) {
         case '\r': // Enter
           const command = currentLineRef.current.trim();
@@ -113,34 +110,11 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
               return;
             }
 
-            term.write('\x1b[3mRunning...\x1b[0m');
-            
-            try {
-              const res = await apiFetch('/api/terminal', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ command, history })
-              });
-              const data = await res.json();
-              
-              // Erase "Running..."
-              term.write('\x1b[2K\r');
-              
-              const output = data.output || '';
-              // Replace newlines with \r\n for xterm
-              const formattedOutput = output.replace(/\n/g, '\r\n');
-              
-              if (formattedOutput) {
-                term.writeln(formattedOutput);
-                if (onOutput) onOutput(formattedOutput);
-              }
-              
-              setHistory(prev => [...prev, { command, output }]);
-              if (onCommand) onCommand(command);
-            } catch (err) {
-              term.write('\x1b[2K\r');
-              term.writeln('\x1b[31mError connecting to simulator.\x1b[0m');
-            }
+            pendingCommand=command;currentLineRef.current='';const epoch=++commandEpoch.current;
+            term.write('\x1b[3mRunning...\x1b[0m\r\n');
+            await slot.run('/api/terminal',{command,history:historyRef.current.slice(-3).map(item=>({command:item.command.slice(0,4000),output:item.output.slice(-4096)}))});
+            if(!active||epoch!==commandEpoch.current)return;
+
           }
           
           currentLineRef.current = '';
@@ -154,8 +128,9 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
           break;
         default: // Print all other characters
           if (e >= String.fromCharCode(0x20) && e <= String.fromCharCode(0x7E) || e >= '\u00a0') {
-            currentLineRef.current += e;
-            term.write(e);
+            const part=e.slice(0,Math.max(0,4000-currentLineRef.current.length));
+            currentLineRef.current += part;
+            term.write(part);
           }
       }
     });
@@ -174,6 +149,7 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
     }
 
     return () => {
+      active=false;commandEpoch.current++;slot.cancel();explainSlot.cancel();commandBusy.current=false;if(commandSlot.current===slot)commandSlot.current=null;inputSubscription.dispose();
       clearTimeout(timer);
       window.removeEventListener('resize', handleResize);
       resizeObserver.disconnect();
@@ -196,6 +172,7 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
 
         {history.length > 0 && (
           <button
+            disabled={isExplaining||isRunning}
             onClick={handleExplainLastCommand}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 transition-all font-medium text-xs cursor-pointer"
           >
@@ -205,6 +182,9 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
         )}
       </div>
 
+      <p className="px-4 text-xs text-zinc-300">AI terminal simulator · Output is generated text, not verified command execution.</p>
+      {commandError&&<p role="alert" className="px-4 text-amber-300">{commandError}</p>}
+      {isRunning&&<div role="status" className="px-4 text-zinc-300">Waiting for simulator confirmation… <button type="button" onClick={cancelCommand} className="underline min-h-11 px-3">Cancel command request</button></div>}
       {/* Terminal Viewport */}
       <div className="flex-1 p-4 overflow-hidden">
         <div ref={terminalRef} className="w-full h-full" />
@@ -212,20 +192,21 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
 
       {/* AI Explanation Modal */}
       {showExplainModal && (
-        <div className="absolute inset-0 z-20 bg-zinc-950/95 backdrop-blur-md p-6 flex flex-col overflow-y-auto">
+        <div role="dialog" aria-modal="true" aria-label="Command explanation" className="absolute inset-0 z-20 bg-zinc-950/95 backdrop-blur-md p-6 flex flex-col overflow-y-auto">
           <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
             <div className="flex items-center gap-2 text-emerald-400 font-semibold text-sm">
               <Sparkles className="w-4 h-4" />
               <span>{lang === 'sq' ? 'Analiza AI e Komandës ShqipOps' : 'ShqipOps AI Command Analysis'}</span>
             </div>
             <button
-              onClick={() => setShowExplainModal(false)}
+              aria-label="Close command explanation" onClick={closeExplanation}
               className="text-zinc-400 hover:text-white p-1 rounded-lg hover:bg-white/5 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
+          {explainError&&<div role="alert" className="text-amber-300"><p>{explainError}</p><button type="button" onClick={handleExplainLastCommand} disabled={isExplaining||isRunning} className="underline min-h-11">Retry command explanation</button></div>}
           <div className="flex-1 text-sm text-zinc-300 space-y-4">
             {isExplaining ? (
               <div className="flex flex-col items-center justify-center py-12 text-zinc-400 gap-3">

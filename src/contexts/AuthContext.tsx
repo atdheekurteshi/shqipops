@@ -1,20 +1,18 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { apiFetch } from '../services/api';
+import { apiFetch,TOKEN_KEY,SESSION_INVALIDATED } from '../services/api';
+import {createAuthSession,type SessionUser} from '../services/authSession';
+import {createModuleDraftVault} from '../services/moduleDrafts';
+import {ModuleDraftContext} from './ModuleDraftContext';
+import {CURRICULUM} from '../constants';
 
-interface User {
-  id: string;
-  name: string;
-  email: string;
-  role: 'student' | 'instructor' | 'admin';
-  is_contributor?: boolean;
-  current_streak?: number;
-}
+type User=SessionUser;
 
 interface AuthContextType {
   user: User | null;
   loading: boolean;
   isAuthenticated: boolean;
+  sessionUnavailable: boolean;
   loginToken: (token: string, userData: User) => void;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -25,49 +23,27 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionUnavailable, setSessionUnavailable] = useState(false);
 
-  const refreshUser = useCallback(async () => {
-    try {
-      const token = localStorage.getItem('shqipops_token');
-      if (!token) {
-        setUser(null);
-        setLoading(false);
-        return;
-      }
-      const res = await apiFetch('/api/auth/me');
-      if (res.ok) {
-        const data = await res.json();
-        setUser(data.user);
-      } else {
-        localStorage.removeItem('shqipops_token');
-        setUser(null);
-      }
-    } catch {
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    refreshUser();
-  }, [refreshUser]);
-
-  const loginToken = (token: string, userData: User) => {
-    localStorage.setItem('shqipops_token', token);
-    setUser(userData);
-  };
-
-  const logout = async () => {
-    try {
-      await apiFetch('/api/auth/logout', { method: 'POST' });
-    } catch {
-      // ignore
-    } finally {
-      localStorage.removeItem('shqipops_token');
-      setUser(null);
-    }
-  };
+  const drafts=useRef<ReturnType<typeof createModuleDraftVault>|null>(null);
+  drafts.current ??= createModuleDraftVault(CURRICULUM.map(m=>m.id));
+  const session=useRef<ReturnType<typeof createAuthSession>|null>(null);
+  session.current ??= createAuthSession(localStorage, apiFetch, (next, busy, unavailable = false) => {
+    drafts.current!.scope(next ? String(next.id) + ':' + next.role : null);
+    setUser(next);
+    setLoading(busy);
+    setSessionUnavailable(unavailable);
+  });
+  const refreshUser=useCallback(()=>session.current!.refresh(),[]);
+  useEffect(()=>{
+    void refreshUser();
+    const invalidated=()=>void refreshUser();
+    const changed=(event:StorageEvent)=>{if(event.key===TOKEN_KEY||event.key===null)void refreshUser();};
+    window.addEventListener(SESSION_INVALIDATED,invalidated);window.addEventListener('storage',changed);
+    return()=>{session.current?.invalidate();window.removeEventListener(SESSION_INVALIDATED,invalidated);window.removeEventListener('storage',changed);};
+  },[refreshUser]);
+  const loginToken=(token:string,userData:User)=>session.current!.login(token,userData);
+  const logout=()=>session.current!.logout();
 
   return (
     <AuthContext.Provider
@@ -75,12 +51,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         loading,
         isAuthenticated: !!user,
+        sessionUnavailable,
         loginToken,
         logout,
         refreshUser,
       }}
     >
-      {children}
+      <ModuleDraftContext.Provider value={drafts.current}>{children}</ModuleDraftContext.Provider>
     </AuthContext.Provider>
   );
 };
@@ -99,7 +76,7 @@ interface ProtectedRouteProps {
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, adminOnly = false }) => {
-  const { user, loading, isAuthenticated } = useAuth();
+  const { user, loading, isAuthenticated, sessionUnavailable, refreshUser } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -113,6 +90,17 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, adminO
     );
   }
 
+  if (sessionUnavailable) {
+    return (
+      <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4 p-8 text-center">
+        <p role="alert">Your session could not be verified. Retry to reopen this page.</p>
+        <button type="button" onClick={() => void refreshUser()} className="min-h-[44px] px-4 underline">
+          Retry session verification
+        </button>
+      </div>
+    );
+  }
+
   // Zero-Trust Guard: Completely unmount internal tree if invalid session
   if (!isAuthenticated || !user) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
@@ -122,5 +110,5 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, adminO
     return <Navigate to="/dashboard" replace />;
   }
 
-  return children;
+  return <React.Fragment key={String(user.id)+":"+user.role}>{children}</React.Fragment>;
 };
