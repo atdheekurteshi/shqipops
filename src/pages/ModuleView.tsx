@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { CURRICULUM } from '../constants';
 import { LESSONS } from '../data/lessons';
@@ -8,18 +8,42 @@ import confetti from 'canvas-confetti';
 import { useLanguage } from '../contexts/LanguageContext';
 import Terminal from '../components/Terminal';
 import { apiFetch } from '../services/api';
+import {useModuleDraftVault} from '../contexts/ModuleDraftContext';
+import {hasModuleDraft,emptyModuleDraft} from '../services/moduleDrafts';
+import {createChatLifecycle} from '../services/chatLifecycle';
+import {createModuleAiSlot,quizReceipt,reviewReceipt} from '../services/moduleAi';
+import {createLearningController} from '../services/learningLifecycle';
 
 export default function ModuleView() {
+  const {id} = useParams();
+  return <ModuleContent key={id}/>;
+}
+
+function ModuleContent() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const draftVault=useModuleDraftVault();
+  const draftLease=useMemo(()=>draftVault?.open(id!)??null,[draftVault,id]);
+  const [draftCandidate,setDraftCandidate]=useState(()=>draftLease?.read()??null);
+  const currentDraftCandidate=useRef(draftCandidate);
+  currentDraftCandidate.current=draftCandidate;
+  const [draftWarning,setDraftWarning]=useState<string|null>(null);
   const [module, setModule] = useState<any>(null);
+  const [learningReady,setLearningReady]=useState(false);
+  const [learningError,setLearningError]=useState<string|null>(null);
+  const [progressSaving,setProgressSaving]=useState(false);
+  const [learningLoading,setLearningLoading]=useState(false);
+  const submissionAttempt=useRef<{payload:string;id:string}|null>(null);
   const [completed, setCompleted] = useState(false);
   const [showReward, setShowReward] = useState(false);
+  const rewardInterval = useRef<ReturnType<typeof setInterval> | null>(null);
   const { lang, t } = useLanguage();
   
   // Chat state
   const [messages, setMessages] = useState<{role: 'user'|'assistant', content: string}[]>([]);
   const [input, setInput] = useState('');
+  const [aiError,setAiError]=useState<string|null>(null);
+  const [chatReady,setChatReady]=useState(false);
   const [isTyping, setIsTyping] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const [terminalOutput, setTerminalOutput] = useState('');
@@ -37,65 +61,135 @@ export default function ModuleView() {
   const [submissionStatus, setSubmissionStatus] = useState<any>(null);
 
   // AI Features state
+  const [auditError,setAuditError]=useState<string|null>(null);
+  const [quizError,setQuizError]=useState<string|null>(null);
   const [isAuditing, setIsAuditing] = useState(false);
   const [aiAuditResult, setAiAuditResult] = useState<any>(null);
 
   const [showQuizModal, setShowQuizModal] = useState(false);
+  const quizDialog = useRef<HTMLDialogElement>(null);
+  const quizTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const dialog = quizDialog.current;
+    if (!showQuizModal || !dialog) return;
+    if (!dialog.open) dialog.showModal();
+    return () => { if (dialog.open) dialog.close(); };
+  }, [showQuizModal]);
   const [isQuizLoading, setIsQuizLoading] = useState(false);
   const [quizQuestions, setQuizQuestions] = useState<any[]>([]);
   const [selectedAnswers, setSelectedAnswers] = useState<{ [key: number]: number }>({});
   const [quizSubmitted, setQuizSubmitted] = useState(false);
 
-  const handleRunAiAudit = async () => {
-    if (!explanation.trim()) {
-      alert(lang === 'sq' ? 'Ju lutem shkruani një shpjegim të punës suaj së pari.' : 'Please enter an explanation of your work first.');
-      return;
-    }
-    setIsAuditing(true);
-    try {
-      const res = await apiFetch('/api/ai/review-submission', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          moduleTitle: module ? module.title[lang] : id,
-          explanation,
-          terminalOutput: terminalOutput || 'Terminal logs verified.',
-          githubUrl
-        })
-      });
-      const data = await res.json();
-      setAiAuditResult(data.review);
-    } catch (err) {
-      console.error('AI Audit error:', err);
-    } finally {
-      setIsAuditing(false);
-    }
+  useEffect(()=>{draftLease?.activate();return()=>draftLease?.release();},[draftLease]);
+  useEffect(()=>{
+    if(draftCandidate||!draftLease)return;
+    const ok=draftLease.write({githubUrl,explanation,terminalOutput,question:input,attempt:submissionAttempt.current});
+    setDraftWarning(ok?null:'Draft recovery is unavailable for these inputs. Keep this page open and copy your work before leaving.');
+  },[draftLease,draftCandidate,githubUrl,explanation,terminalOutput,input,isSubmittingSub]);
+  const hasUnsavedDraft=!!draftCandidate||hasModuleDraft({githubUrl,explanation,terminalOutput,question:input,attempt:null});
+  useEffect(()=>{
+    if(!hasUnsavedDraft)return;
+    const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};
+    window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);
+  },[hasUnsavedDraft]);
+  const ownsVisit=()=>!!draftLease?.isActive();
+  const canWriteDraft=()=>ownsVisit()&&!draftCandidate&&currentDraftCandidate.current===null;
+  const restoreDraft=()=>{if(!draftCandidate||currentDraftCandidate.current!==draftCandidate||!draftLease?.isActive())return;currentDraftCandidate.current=null;setGithubUrl(draftCandidate.githubUrl);setExplanation(draftCandidate.explanation);setTerminalOutput(draftCandidate.terminalOutput);setInput(draftCandidate.question);submissionAttempt.current=draftCandidate.attempt;setDraftCandidate(null);};
+  const discardDraft=()=>{if(!draftCandidate||currentDraftCandidate.current!==draftCandidate||!draftLease?.isActive())return;if(!draftLease.clear()){setDraftWarning('Draft could not be cleared in this account session.');return;}currentDraftCandidate.current=null;setDraftCandidate(null);setDraftWarning(null);};
+
+  const renderedProgressButton = {};
+  const currentProgressButton = useRef<object | null>(null);
+  currentProgressButton.current = renderedProgressButton;
+  // Completion needs an approved project submission; the server enforces the same rule.
+  const needsApproval = !completed && submissionStatus?.status !== 'approved';
+  const progressDisabled = !!draftCandidate || !learningReady || learningLoading || progressSaving || isSubmittingSub;
+
+  const learning = useMemo(() => createLearningController(id!, apiFetch, {
+    busy: kind => {
+      if (kind) currentProgressButton.current = null;
+      setLearningLoading(kind === 'load');
+      setProgressSaving(kind === 'progress');
+      setIsSubmittingSub(kind === 'submission');
+    },
+    ready: setLearningReady,
+    error: setLearningError,
+    snapshot: saved => {
+      currentProgressButton.current = null;
+      setCompleted(saved.completed);
+      setSubmissionStatus(saved.submission);
+    },
+    progress: value => {setCompleted(value);if(value)triggerReward();},
+    submission: value => {setSubmissionStatus(value);submissionAttempt.current=null;setGithubUrl('');setExplanation('');setTerminalOutput('');},
+  }), [id]);
+  const reloadLearning = () => {if(ownsVisit())return learning.reload();};
+
+  const auditContext=useRef(''),quizContext=useRef(''),submissionContext=useRef('');
+  const revisionView=useRef<object|null>(null),renderedRevisionView={};
+  revisionView.current=renderedRevisionView;
+  const currentSubmission=useRef(submissionStatus);
+  currentSubmission.current=submissionStatus;
+  type DraftInput='github'|'explanation'|'question';
+  const inputOwners=useRef<Record<DraftInput,object|null>>({github:null,explanation:null,question:null});
+  const renderedInputs={github:{},explanation:{},question:{}};
+  inputOwners.current={...renderedInputs};
+  const changeDraftInput=(field:DraftInput,value:string)=>{
+    if(!canWriteDraft()||inputOwners.current[field]!==renderedInputs[field])return;
+    if(field==='question'?(isTyping||!chatReady):(isSubmittingSub||progressSaving))return;
+    inputOwners.current[field]=null;
+    if(field==='github')setGithubUrl(value);else if(field==='explanation')setExplanation(value);else setInput(value);
   };
-
-  const handleOpenQuiz = async () => {
-    setShowQuizModal(true);
-    setQuizSubmitted(false);
-    setSelectedAnswers({});
-    if (quizQuestions.length > 0) return; // already loaded once
-
-    setIsQuizLoading(true);
-    try {
-      const res = await apiFetch('/api/ai/quiz', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          moduleTitle: module ? module.title[lang] : id,
-          topic: activeLesson ? activeLesson.topic[lang] : id,
-          language: lang
-        })
-      });
-      const data = await res.json();
-      setQuizQuestions(data.quiz || []);
-    } catch (err) {
-      console.error('Quiz error:', err);
-    } finally {
-      setIsQuizLoading(false);
-    }
+  const renderedSubmissionContext=JSON.stringify([githubUrl,explanation,terminalOutput]);
+  submissionContext.current=renderedSubmissionContext;
+  auditContext.current=JSON.stringify([id,lang,githubUrl,explanation,terminalOutput]);
+  quizContext.current=JSON.stringify([id,lang,activeLesson?.title[lang]]);
+  const renderedAuditContext=auditContext.current,renderedQuizContext=quizContext.current;
+  const auditTool=useMemo(()=>createModuleAiSlot(apiFetch,()=>auditContext.current,reviewReceipt,{busy:setIsAuditing,error:setAuditError,result:setAiAuditResult},'AI pre-review was not confirmed. Your draft is kept. Retry explicitly; this is not instructor approval.'),[id]);
+  const quizTool=useMemo(()=>createModuleAiSlot(apiFetch,()=>quizContext.current,quizReceipt,{busy:setIsQuizLoading,error:setQuizError,result:setQuizQuestions},'Quiz could not be loaded. Retry explicitly or close the quiz.'),[id]);
+  useEffect(()=>{auditTool.cancel();setIsAuditing(false);setAiAuditResult(null);setAuditError(null);return ()=>auditTool.cancel();},[auditTool,explanation,githubUrl,terminalOutput,lang]);
+  useEffect(()=>{quizTool.cancel();setIsQuizLoading(false);setQuizQuestions([]);setQuizError(null);setSelectedAnswers({});setQuizSubmitted(false);return ()=>quizTool.cancel();},[quizTool,lang,activeLesson]);
+  const handleRunAiAudit = () => {
+    if(!canWriteDraft()||auditContext.current!==renderedAuditContext)return;
+    if (!explanation.trim()) {setAuditError('Enter an explanation before requesting AI pre-review.');return;}
+    return auditTool.run('/api/ai/review-submission',{moduleTitle:module ? module.title[lang] : id,explanation,terminalOutput,githubUrl});
+  };
+  const renderedQuizView=useMemo(()=>({open:showQuizModal,loading:isQuizLoading,questions:quizQuestions,answers:selectedAnswers,submitted:quizSubmitted,error:quizError,context:renderedQuizContext}),[showQuizModal,isQuizLoading,quizQuestions,selectedAnswers,quizSubmitted,quizError,renderedQuizContext]);
+  const currentQuizView=useRef<typeof renderedQuizView|null>(renderedQuizView);
+  currentQuizView.current=renderedQuizView;
+  const ownsQuizContext=()=>canWriteDraft()&&currentQuizView.current===renderedQuizView&&quizContext.current===renderedQuizView.context;
+  const ownsQuizView=()=>renderedQuizView.open&&ownsQuizContext();
+  const requestQuiz=()=>quizTool.run('/api/ai/quiz',{moduleTitle:module ? module.title[lang] : id,topic:activeLesson ? activeLesson.title[lang] : id,language:lang});
+  const handleOpenQuiz=()=>{
+    if(renderedQuizView.open||!ownsQuizContext())return;
+    currentQuizView.current=null;
+    setShowQuizModal(true);setQuizSubmitted(false);setSelectedAnswers({});
+    if(!renderedQuizView.questions.length)return requestQuiz();
+  };
+  const retryQuiz=()=>{
+    if(!ownsQuizView()||renderedQuizView.loading||!renderedQuizView.error)return;
+    currentQuizView.current=null;
+    return requestQuiz();
+  };
+  const closeQuiz = () => {
+    if(!ownsQuizView())return;
+    currentQuizView.current=null;
+    quizTool.cancel();
+    setIsQuizLoading(false);
+    setShowQuizModal(false);
+    const dialog=quizDialog.current;
+    if(dialog?.open)dialog.close();
+    const trigger=quizTrigger.current;
+    if(trigger?.isConnected&&!trigger.disabled)trigger.focus();
+  };
+  const chooseQuizAnswer=(index:number,answer:number)=>{
+    if(!ownsQuizView()||renderedQuizView.loading||renderedQuizView.submitted)return;
+    if(!renderedQuizView.questions[index]?.options[answer])return;
+    currentQuizView.current=null;
+    setSelectedAnswers(prev=>({...prev,[index]:answer}));
+  };
+  const submitQuiz=()=>{
+    if(!ownsQuizView()||renderedQuizView.loading||renderedQuizView.submitted||!renderedQuizView.questions.length)return;
+    if(renderedQuizView.questions.some((q,index)=>!Number.isInteger(renderedQuizView.answers[index])||!q.options[renderedQuizView.answers[index]]))return;
+    currentQuizView.current=null;setQuizSubmitted(true);
   };
 
   const getDefaultGreeting = () => {
@@ -105,6 +199,13 @@ export default function ModuleView() {
       : `Hello! I'm your AI mentor. I'm here to support you in mastering **${titleText}**. What can I help you clear up today?`;
   };
 
+  const chat=useMemo(()=>createChatLifecycle(id!,apiFetch,{
+    busy:setIsTyping,ready:setChatReady,error:setAiError,
+    snapshot:saved=>{setSessions(saved.sessions);setSelectedSessionId(saved.sessionId);setMessages(saved.messages.length?saved.messages:[{role:'assistant',content:lang==='sq'?'Zgjidh një bisedë ose shkruaj një pyetje.':'Choose a conversation or enter a question.'}]);},
+    answered:question=>setInput(current=>current.trim()===question?'':current),
+  }),[id]);
+  const reloadChat=()=>{if(ownsVisit())return chat.load();};
+  const cancelChat=()=>{if(!ownsVisit())return;chat.cancel();setIsTyping(false);setChatReady(false);setAiError('Chat cancelled. Your question is kept. Reload saved chat before retrying; the server may already have saved the answer.');};
   useEffect(() => {
     const mod = CURRICULUM.find(m => m.id === id);
     if (!mod) {
@@ -117,51 +218,21 @@ export default function ModuleView() {
     const structured = Object.values(LESSONS).find(l => l.moduleId === id);
     if (structured) setActiveLesson(structured);
 
-    // Fetch progress, current submission, and chat sessions
-    Promise.all([
-      apiFetch('/api/progress').then(res => res.json()),
-      apiFetch('/api/submissions').then(res => res.json()),
-      apiFetch(`/api/chat/sessions/${id}`).then(res => res.json())
-    ]).then(([progressData, subData, sessionsData]) => {
-      const p = progressData.progress.find((p: any) => p.module_id === id);
-      if (p && p.completed) setCompleted(true);
-      
-      const sub = subData.submissions.find((s: any) => s.module_id === id);
-      if (sub) setSubmissionStatus(sub);
-
-      const fetchedSessions = sessionsData.sessions || [];
-      setSessions(fetchedSessions);
-
-      if (fetchedSessions.length > 0) {
-        // Load latest session
-        const latestSessionId = fetchedSessions[0].id;
-        setSelectedSessionId(latestSessionId);
-        
-        apiFetch(`/api/chat/${id}?sessionId=${latestSessionId}`)
-          .then(res => res.json())
-          .then(chatData => {
-            if (chatData.history && chatData.history.length > 0) {
-              setMessages(chatData.history);
-            } else {
-              setMessages([{ role: 'assistant', content: lang === 'sq' 
-                ? `Mirësevjen! Unë jam mentori yt AI. Jam këtu për të të ndihmuar të zotërosh **${mod.title.sq}**. Çfarë pyetjeje ke për këtë modul?`
-                : `Hello! I'm your AI mentor. I'm here to support you in mastering **${mod.title.en}**. What can I help you clear up today?` }]);
-            }
-          });
-      } else {
-        setSelectedSessionId('');
-        setMessages([{ role: 'assistant', content: lang === 'sq' 
-          ? `Mirësevjen! Unë jam mentori yt AI. Jam këtu për të të ndihmuar të zotërosh **${mod.title.sq}**. Çfarë pyetjeje ke për këtë modul?`
-          : `Hello! I'm your AI mentor. I'm here to support you in mastering **${mod.title.en}**. What can I help you clear up today?` }]);
-      }
-    }).catch(() => {});
-  }, [id, navigate, lang]);
+    setCompleted(false);setSubmissionStatus(null);setActiveLesson(structured || null);
+    setGithubUrl('');setExplanation('');submissionAttempt.current=null;
+    setTerminalOutput('');setAiAuditResult(null);setQuizQuestions([]);setShowQuizModal(false);
+    setSelectedSessionId('');setSessions([]);setMessages([]);setAiError(null);
+    void reloadLearning();
+    void chat.load();
+    return ()=>{chat.cancel();learning.cancel();if(rewardInterval.current)clearInterval(rewardInterval.current);};
+  }, [id, navigate, learning, chat]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
   const triggerReward = () => {
+    if(rewardInterval.current)clearInterval(rewardInterval.current);
     setShowReward(true);
     const duration = 3 * 1000;
     const animationEnd = Date.now() + duration;
@@ -180,156 +251,48 @@ export default function ModuleView() {
       confetti(Object.assign({}, defaults, { particleCount, origin: { x: randomInRange(0.1, 0.3), y: Math.random() - 0.2 } }));
       confetti(Object.assign({}, defaults, { particleCount, origin: { x: randomInRange(0.7, 0.9), y: Math.random() - 0.2 } }));
     }, 250);
+    rewardInterval.current = interval;
   };
 
-
-  const handleNewChat = async () => {
-    try {
-      const title = lang === 'sq' ? 'Bisedë e Re' : 'New Chat';
-      const res = await apiFetch(`/api/chat/sessions/${id}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title })
-      });
-      const data = await res.json();
-      if (data.success && data.session) {
-        setSessions(prev => [data.session, ...prev]);
-        setSelectedSessionId(data.session.id);
-        
-        const modTitle = module ? module.title[lang] : '';
-        const greeting = lang === 'sq' 
-          ? `Mirësevjen! Kjo është një bisedë e re për **${modTitle}**. Çfarë do të dëshironit të diskutojmë tani?`
-          : `Welcome! This is a new conversation for **${modTitle}**. What would you like to discuss now?`;
-        
-        setMessages([{ role: 'assistant', content: greeting }]);
-      }
-    } catch (err) {
-      console.error(err);
-    }
+  const toggleComplete = () => {
+    if (progressDisabled || !canWriteDraft() || currentProgressButton.current !== renderedProgressButton) return;
+    currentProgressButton.current = null;
+    return learning.progress(!completed);
   };
 
-  const selectSession = async (sessionId: string) => {
-    setSelectedSessionId(sessionId);
-    setIsTyping(true);
-    try {
-      const res = await apiFetch(`/api/chat/${id}?sessionId=${sessionId}`);
-      const data = await res.json();
-      if (data.history && data.history.length > 0) {
-        setMessages(data.history);
-      } else {
-        const modTitle = module ? module.title[lang] : '';
-        const greeting = lang === 'sq' 
-          ? `Mirësevjen! Unë jam mentori yt AI. Jam këtu për të të ndihmuar të zotërosh **${modTitle}**. Çfarë pyetjeje ke për këtë modul?`
-          : `Hello! I'm your AI mentor. I'm here to support you in mastering **${modTitle}**. What can I help you clear up today?`;
-        setMessages([{ role: 'assistant', content: greeting }]);
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsTyping(false);
-    }
+  const handleNewChat = () => {if(canWriteDraft())return chat.create(lang==='sq'?'Bisedë e Re':'New Chat');};
+  const selectSession = (sessionId:string) => {if(canWriteDraft())return chat.select(sessionId);};
+  const deleteSession = (sessionId:string,e:React.MouseEvent) => {
+    e.stopPropagation();if(!canWriteDraft()||chat.pending()||!chatReady)return;
+    if(confirm(lang==='sq'?'A jeni i sigurt që dëshironi ta fshini këtë bisedë?':'Are you sure you want to delete this chat session?'))void chat.remove(sessionId);
   };
-
-  const deleteSession = async (sessionId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!confirm(lang === 'sq' ? 'A jeni i sigurt që dëshironi ta fshini këtë bisedë?' : 'Are you sure you want to delete this chat session?')) return;
-    
-    try {
-      const res = await apiFetch(`/api/chat/sessions/${sessionId}`, { method: 'DELETE' });
-      if (res.ok) {
-        const remainingSessions = sessions.filter(s => s.id !== sessionId);
-        setSessions(remainingSessions);
-        if (selectedSessionId === sessionId) {
-          if (remainingSessions.length > 0) {
-            selectSession(remainingSessions[0].id);
-          } else {
-            setSelectedSessionId('');
-            setMessages([{ role: 'assistant', content: getDefaultGreeting() }]);
-          }
-        }
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const sendMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!input.trim() || isTyping) return;
-
-    const userMsg = input.trim();
-    setInput('');
-    setMessages(prev => [...prev, { role: 'user', content: userMsg }]);
-    setIsTyping(true);
-
-    try {
-      const res = await apiFetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          question: userMsg,
-          moduleId: id,
-          sessionId: selectedSessionId,
-          context: `The user is currently studying the module: ${module.title[lang]}. Description: ${module.description[lang]}. Lessons: ${module.lessons[lang].join(', ')}`
-        })
-      });
-      
-      const data = await res.json();
-      if (data.answer) {
-        setMessages(prev => [...prev, { role: 'assistant', content: data.answer }]);
-        if (data.sessionId && data.sessionId !== selectedSessionId) {
-          setSelectedSessionId(data.sessionId);
-          // Reload sessions list to show new auto-created session
-          const sessRes = await apiFetch(`/api/chat/sessions/${id}`);
-          const sData = await sessRes.json();
-          setSessions(sData.sessions || []);
-        } else if (data.sessionId) {
-          // Refresh session list to show potential title updates
-          const sessRes = await apiFetch(`/api/chat/sessions/${id}`);
-          const sData = await sessRes.json();
-          setSessions(sData.sessions || []);
-        }
-      } else {
-        setMessages(prev => [...prev, { role: 'assistant', content: "Sorry, I encountered an error. Please try again." }]);
-      }
-    } catch (err) {
-      setMessages(prev => [...prev, { role: 'assistant', content: "Sorry, I encountered a network error." }]);
-    } finally {
-      setIsTyping(false);
-    }
+  const sendMessage = (e:React.FormEvent) => {
+    e.preventDefault();if(!canWriteDraft()||!input.trim())return;
+    void chat.send(input.trim(),`The user is currently studying the module: ${module.title[lang]}. Description: ${module.description[lang]}. Lessons: ${module.lessons[lang].join(', ')}`);
   };
 
   const handleSubmission = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmittingSub(true);
-    try {
-      const res = await apiFetch('/api/submissions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          module_id: id,
-          github_url: githubUrl,
-          explanation,
-          terminal_output: terminalOutput
-        })
-      });
-      if (res.ok) {
-        const subData = await apiFetch('/api/submissions').then(res => res.json());
-        const sub = subData.submissions.find((s: any) => s.module_id === id);
-        if (sub) setSubmissionStatus(sub);
-        setMessages(prev => [...prev, { role: 'assistant', content: '✅ Ju lumtë! Lab-i juaj u dërgua për rishikim manual nga instruktorët. Do të njoftoheni kur të miratohet.' }]);
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsSubmittingSub(false);
-    }
+    if(!canWriteDraft() || submissionContext.current!==renderedSubmissionContext || !learningReady || learningLoading || progressSaving || isSubmittingSub)return;
+    const body={github_url:githubUrl,explanation,terminal_output:terminalOutput};
+    const payload=JSON.stringify(body);
+    if(submissionAttempt.current?.payload!==payload)submissionAttempt.current={payload,id:crypto.randomUUID()};
+    await learning.submit({...body,request_id:submissionAttempt.current.id});
   };
 
   if (!module) return null;
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 h-[calc(100vh-4rem)] flex flex-col md:flex-row gap-6 relative">
+      <section aria-label="Module draft recovery" className="border border-zinc-700 rounded-xl p-3">
+        <p className="text-sm">Draft recovery lasts only in this page session. Account verification changes, logout, reload or closing the page clear drafts. Review restored work before submitting.</p>
+        {draftCandidate&&<><p role="status">A draft from your previous visit to this module is available.</p><button type="button" onClick={restoreDraft} className="underline px-3 py-3">Restore module draft</button><button type="button" onClick={discardDraft} className="underline px-3 py-3">Discard previous module draft</button></>}
+        {draftWarning&&<p role="alert">{draftWarning}</p>}
+      </section>
+      {!learningReady && <div role={learningError ? "alert" : "status"} className="border border-amber-400 p-3 rounded-xl"><p>{learningError || 'Loading saved learning...'}</p><button onClick={reloadLearning} disabled={learningLoading || progressSaving || isSubmittingSub} className="underline">Reload saved learning</button></div>}
+      {(progressSaving || isSubmittingSub) && <p role="status">{progressSaving ? "Saving progress..." : "Submitting lab..."} Wait for confirmation before leaving this module.</p>}
+      {aiError && <p role="alert" className="border border-amber-500 p-3 rounded-xl">{aiError}</p>}
+      <div><button type="button" onClick={reloadChat} disabled={isTyping} className="underline px-3 py-3">Reload saved chat</button>{isTyping&&<><p role="status">Waiting for chat confirmation...</p><button type="button" onClick={cancelChat} className="underline px-3 py-3">Cancel chat request</button></>}</div>
       
       {/* Futuristic Reward Modal */}
       {showReward && (
@@ -380,13 +343,15 @@ export default function ModuleView() {
                 <h1 className="text-4xl font-bold mb-3 tracking-tight">{module.title[lang]}</h1>
                 <p className="text-zinc-400 text-lg leading-relaxed max-w-2xl">{module.description[lang]}</p>
               </div>
-              <div
-                title={completed ? undefined : t('module.complete_hint')}
-                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium shadow-lg shrink-0 ${completed ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-zinc-800 text-zinc-400 border border-white/10'}`}
+              <button 
+                disabled={progressDisabled || needsApproval}
+                title={needsApproval ? t('module.complete_hint') : undefined}
+                  onClick={toggleComplete}
+                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium transition-all duration-300 shadow-lg shrink-0 ${completed ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/30' : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700 border border-white/10 hover:border-white/20'}`}
               >
                 {completed ? <CheckCircle2 className="w-5 h-5" /> : <Circle className="w-5 h-5" />}
-                {completed ? t('module.completed') : t('module.not_completed')}
-              </div>
+                {completed ? t('module.completed') : needsApproval ? t('module.not_completed') : t('module.mark_complete')}
+              </button>
             </div>
 
             <div className="space-y-8">
@@ -492,11 +457,13 @@ export default function ModuleView() {
                     )}
                   </div>
                   <div className="flex-1 p-2">
-                    <Terminal 
+                    <Terminal key={id}
                       onCommand={(cmd) => {
+                        if(!canWriteDraft())return;
                         setTerminalOutput(prev => prev + `\n$ ${cmd}`); 
                       }} 
                       onOutput={(out) => {
+                        if(!canWriteDraft())return;
                         setTerminalOutput(prev => prev + `\n${out}`);
                       }}
                     />
@@ -512,6 +479,7 @@ export default function ModuleView() {
                     </span>
                   </div>
                   <button
+                    ref={quizTrigger}
                     onClick={handleOpenQuiz}
                     className="px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 rounded-lg text-xs font-bold border border-emerald-500/30 flex items-center gap-1.5 transition-all cursor-pointer"
                   >
@@ -540,12 +508,14 @@ export default function ModuleView() {
                     )}
                   </div>
 
+                  {auditError && <p role="alert" className="mb-4 text-amber-300">{auditError}</p>}
+                  {isAuditing && <p role="status">Waiting for AI pre-review. Changing the draft cancels this request.</p>}
                   {aiAuditResult && (
                     <div className="mb-4 p-4 rounded-xl bg-zinc-900 border border-cyan-500/30 text-xs space-y-2">
                       <div className="flex items-center justify-between border-b border-white/10 pb-2">
                         <span className="font-bold text-cyan-400 flex items-center gap-1.5">
                           <Award className="w-4 h-4" />
-                          {lang === 'sq' ? 'Vlerësimi Automatik i AI:' : 'AI Pre-Review Score:'} {aiAuditResult.score}/100
+                          {lang === 'sq' ? 'Vlerësimi Automatik i AI:' : 'AI Pre-Review Score (not instructor approval):'} {aiAuditResult.score}/100
                         </span>
                         <span className="uppercase text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300">
                           {aiAuditResult.status}
@@ -563,6 +533,7 @@ export default function ModuleView() {
                         <span className="font-bold uppercase text-xs tracking-widest">Status: {submissionStatus.status}</span>
                         <span className="text-[10px] opacity-70">{new Date(submissionStatus.created_at).toLocaleDateString()}</span>
                       </div>
+                      {submissionStatus.status==='rejected'&&<button type="button" disabled={!learningReady||learningLoading||progressSaving||isSubmittingSub||!!draftCandidate} onClick={()=>{if(!canWriteDraft()||!learningReady||learningLoading||progressSaving||isSubmittingSub||currentSubmission.current!==submissionStatus||revisionView.current!==renderedRevisionView)return;revisionView.current=null;currentSubmission.current=null;setSubmissionStatus(null);submissionAttempt.current=null;setDraftWarning('Previous submission remains saved. Review your revised work before submitting again. Reload restores the latest saved submission.');}} className="underline px-3 py-3">Start a revised submission</button>}
                       {submissionStatus.admin_feedback && (
                         <div className="mt-3 pt-3 border-t border-white/5">
                           <p className="text-xs font-bold mb-1">Instructor Feedback:</p>
@@ -571,25 +542,25 @@ export default function ModuleView() {
                       )}
                     </div>
                   ) : (
-                    <form onSubmit={handleSubmission} className="space-y-4">
+                    <form onSubmit={handleSubmission} aria-label="Lab submission" aria-busy={isSubmittingSub} className="space-y-4">
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="space-y-1">
-                          <label className="text-[10px] uppercase tracking-widest text-zinc-500 ml-1">GitHub Repo URL</label>
+                          <label htmlFor="lab-github-url" className="text-[10px] uppercase tracking-widest text-zinc-500 ml-1">GitHub Repo URL</label>
                           <input 
-                            type="url" 
+                            type="url" id="lab-github-url" maxLength={2048} disabled={!!draftCandidate || isSubmittingSub || progressSaving}
                             value={githubUrl}
-                            onChange={e => setGithubUrl(e.target.value)}
+                            onChange={e => changeDraftInput('github',e.target.value)}
                             placeholder="https://github.com/..." 
                             className="w-full bg-zinc-900 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:border-emerald-500 outline-none"
                             required
                           />
                         </div>
                         <div className="space-y-1">
-                          <label className="text-[10px] uppercase tracking-widest text-zinc-500 ml-1">Explain your work</label>
+                          <label htmlFor="lab-explanation" className="text-[10px] uppercase tracking-widest text-zinc-500 ml-1">Explain your work</label>
                           <input 
-                            type="text" 
+                            type="text" id="lab-explanation" maxLength={16000} disabled={!!draftCandidate || isSubmittingSub || progressSaving}
                             value={explanation}
-                            onChange={e => setExplanation(e.target.value)}
+                            onChange={e => changeDraftInput('explanation',e.target.value)}
                             placeholder="Briefly describe what you built..." 
                             className="w-full bg-zinc-900 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:border-emerald-500 outline-none"
                             required
@@ -598,7 +569,7 @@ export default function ModuleView() {
                       </div>
                       <button 
                         type="submit"
-                        disabled={isSubmittingSub}
+                        disabled={!!draftCandidate || !learningReady || isSubmittingSub || progressSaving}
                         className="w-full py-3 bg-emerald-500 text-zinc-950 font-bold rounded-xl hover:bg-emerald-400 transition-all disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
                       >
                         {isSubmittingSub ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-4 h-4" />}
@@ -641,6 +612,7 @@ export default function ModuleView() {
               </span>
               <button 
                 onClick={handleNewChat}
+                disabled={!chatReady || isTyping}
                 className="px-2.5 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/25 text-emerald-400 rounded-lg text-xs font-bold flex items-center gap-1 transition-all border border-emerald-500/20 hover:border-emerald-500/40"
               >
                 <Plus className="w-3.5 h-3.5" /> {t('module.new_chat')}
@@ -649,7 +621,7 @@ export default function ModuleView() {
             
             {/* List of Sessions */}
             <div className="flex-1 overflow-y-auto p-3 space-y-2 custom-scrollbar">
-              {sessions.length === 0 ? (
+              {!chatReady && sessions.length===0 ? <p role="status">Saved chat is loading or unavailable. Use Reload saved chat to recover.</p> : sessions.length === 0 ? (
                 <div className="text-center py-8 text-zinc-500 text-xs">
                   {t('module.no_sessions')}
                 </div>
@@ -657,16 +629,17 @@ export default function ModuleView() {
                 sessions.map((s) => (
                   <div
                     key={s.id}
-                    onClick={() => selectSession(s.id)}
                     className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer group transition-all text-xs font-medium ${selectedSessionId === s.id ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 font-bold' : 'bg-zinc-900/40 hover:bg-zinc-900 border-white/5 text-zinc-400 hover:text-white'}`}
                   >
-                    <div className="flex items-center gap-2 truncate pr-2">
+                    <button type="button" disabled={!chatReady || isTyping} aria-pressed={selectedSessionId===s.id} onClick={()=>selectSession(s.id)} className="flex items-center gap-2 truncate pr-2 py-3 min-h-11 focus-visible:outline focus-visible:outline-emerald-400">
                       <MessageSquare className="w-3.5 h-3.5 shrink-0 text-emerald-400/70" />
                       <span className="truncate">{s.title || 'Bisedë'}</span>
-                    </div>
+                    </button>
                     <button
                       onClick={(e) => deleteSession(s.id, e)}
-                      className="opacity-0 group-hover:opacity-100 p-1 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded transition-opacity"
+                      disabled={!chatReady || isTyping}
+                      aria-label={`Delete conversation ${s.title}`} 
+                      className="p-3 min-h-11 focus-visible:outline focus-visible:outline-red-400 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded transition-opacity"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -733,7 +706,7 @@ export default function ModuleView() {
                 <button
                   key={p}
                   onClick={() => {
-                    setInput(t(`prompt.${p}`));
+                    if(canWriteDraft()&&!isTyping&&chatReady)setInput(t(`prompt.${p}`));
                   }}
                   className="whitespace-nowrap px-3 py-1.5 bg-zinc-900 border border-white/10 rounded-full text-xs text-zinc-400 hover:text-emerald-400 hover:border-emerald-500/30 transition-colors"
                 >
@@ -746,14 +719,17 @@ export default function ModuleView() {
               <input
                 type="text"
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={e => changeDraftInput('question',e.target.value)}
                 placeholder={t('module.ask')}
                 className="w-full bg-zinc-900/80 border border-white/10 rounded-xl pl-5 pr-14 py-4 text-sm text-white focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all shadow-inner placeholder:text-zinc-500"
-                disabled={isTyping}
+                disabled={!!draftCandidate || isTyping || !chatReady}
+                aria-label="Question for AI mentor"
+                maxLength={4000}
               />
               <button 
                 type="submit"
-                disabled={!input.trim() || isTyping}
+                disabled={!!draftCandidate || !input.trim() || isTyping || !chatReady}
+                aria-label="Send question"
                 className="absolute right-2 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center bg-emerald-500 text-zinc-950 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-emerald-400 hover:scale-105 transition-all shadow-lg cursor-pointer"
               >
                 <Send className="w-4 h-4 ml-0.5" />
@@ -765,31 +741,43 @@ export default function ModuleView() {
 
       {/* AI Quiz Modal */}
       {showQuizModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-zinc-900 border border-white/10 rounded-2xl max-w-xl w-full p-6 shadow-2xl relative max-h-[90vh] flex flex-col">
+        <dialog
+          ref={quizDialog}
+          aria-labelledby="module-quiz-title"
+          onCancel={event => {
+            event.preventDefault();
+            closeQuiz();
+          }}
+          className="m-auto w-[calc(100%-2rem)] max-w-xl max-h-[90dvh] overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 text-white shadow-2xl backdrop:bg-black/80 backdrop:backdrop-blur-md"
+        >
+          <div className="flex max-h-[90dvh] flex-col p-4 sm:p-6">
             <div className="flex items-center justify-between border-b border-white/10 pb-4 mb-4">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-emerald-400" />
-                <h3 className="font-bold text-white text-base">
+                <h3 id="module-quiz-title" className="font-bold text-white text-base">
                   {lang === 'sq' ? 'AI Quiz Sfidues — ' : 'AI Practice Quiz — '}{module?.title[lang]}
                 </h3>
               </div>
               <button
-                onClick={() => setShowQuizModal(false)}
-                className="text-zinc-400 hover:text-white p-1 rounded-lg hover:bg-white/10 cursor-pointer"
+                type="button"
+                onClick={closeQuiz}
+                aria-label="Close quiz and cancel pending request"
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto space-y-6 pr-2 custom-scrollbar">
+            <div className="min-h-0 flex-1 overflow-y-auto space-y-6 pr-2 custom-scrollbar">
               {isQuizLoading ? (
-                <div className="py-12 text-center space-y-3">
+                <div role="status" className="py-12 text-center space-y-3">
                   <Loader2 className="w-8 h-8 animate-spin text-emerald-400 mx-auto" />
                   <p className="text-xs text-zinc-400 font-mono">
                     {lang === 'sq' ? 'Duke gjeneruar pyetjet e quiz-it me AI...' : 'Generating dynamic AI quiz questions...'}
                   </p>
                 </div>
+              ) : quizError ? (
+                <div><p role="alert">{quizError}</p><button type="button" onClick={retryQuiz} className="underline px-4 py-3">Retry quiz</button></div>
               ) : (
                 quizQuestions.map((q, idx) => (
                   <div key={idx} className="bg-zinc-950/60 p-4 rounded-xl border border-white/5 space-y-3">
@@ -817,7 +805,8 @@ export default function ModuleView() {
                             key={optIdx}
                             type="button"
                             disabled={quizSubmitted}
-                            onClick={() => setSelectedAnswers(prev => ({ ...prev, [idx]: optIdx }))}
+                            aria-pressed={isSelected}
+                            onClick={() => chooseQuizAnswer(idx,optIdx)}
                             className={`w-full text-left px-3.5 py-2.5 rounded-lg border text-xs transition-all flex items-center justify-between cursor-pointer ${optionStyle}`}
                           >
                             <span>{opt}</span>
@@ -839,7 +828,7 @@ export default function ModuleView() {
             {!isQuizLoading && quizQuestions.length > 0 && (
               <div className="pt-4 border-t border-white/10 flex items-center justify-between mt-4">
                 {quizSubmitted ? (
-                  <div className="text-xs font-bold text-emerald-400 flex items-center gap-2">
+                  <div role="status" className="text-xs font-bold text-emerald-400 flex items-center gap-2">
                     <Award className="w-4 h-4" />
                     <span>
                       {lang === 'sq' ? 'Rezultati:' : 'Your Score:'}{' '}
@@ -854,7 +843,7 @@ export default function ModuleView() {
 
                 {!quizSubmitted ? (
                   <button
-                    onClick={() => setQuizSubmitted(true)}
+                    onClick={submitQuiz}
                     disabled={Object.keys(selectedAnswers).length < quizQuestions.length}
                     className="px-4 py-2 bg-emerald-500 text-zinc-950 font-bold rounded-xl text-xs hover:bg-emerald-400 disabled:opacity-40 transition-all cursor-pointer"
                   >
@@ -862,11 +851,7 @@ export default function ModuleView() {
                   </button>
                 ) : (
                   <button
-                    onClick={() => {
-                      setQuizSubmitted(false);
-                      setSelectedAnswers({});
-                      setShowQuizModal(false);
-                    }}
+                    onClick={closeQuiz}
                     className="px-4 py-2 bg-zinc-800 text-white font-bold rounded-xl text-xs hover:bg-zinc-700 transition-all cursor-pointer"
                   >
                     {lang === 'sq' ? 'Mbyll' : 'Close'}
@@ -875,7 +860,7 @@ export default function ModuleView() {
               </div>
             )}
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

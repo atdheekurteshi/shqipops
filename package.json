@@ -10,6 +10,17 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
+    "test:security": "npm run build && node --test tests/security.test.mjs",
+    "test:payments": "esbuild server.ts --bundle --platform=node --format=cjs --packages=external --alias:stripe=./tests/payment-stripe-stub.mjs --outfile=.test-build/payment-server.cjs && esbuild src/services/paymentStatus.ts --bundle --platform=node --format=esm --outfile=.test-build/paymentStatus.mjs && esbuild server/paymentPolicy.ts --bundle --platform=node --format=esm --outfile=.test-build/paymentPolicy.mjs && node --test tests/payment-receipts.test.mjs",
+    "test:ai-budget": "esbuild server.ts --bundle --platform=node --format=cjs --packages=external --alias:@google/genai=./tests/ai-provider-stub.mjs --outfile=.test-build/ai-server.cjs && esbuild server/aiBudget.ts --bundle --platform=node --format=esm --outfile=.test-build/aiBudget.mjs && node --test tests/ai-budget.test.mjs",
+    "test:checkout-lifecycle": "esbuild src/services/checkoutLifecycle.ts --bundle --platform=node --format=esm --outfile=.test-build/checkoutLifecycle.mjs && node --test tests/checkout-lifecycle.test.mjs",
+    "test:learning": "esbuild src/services/learningState.ts --bundle --platform=node --format=esm --outfile=.test-build/learningState.mjs && node --test tests/learning-flow.test.mjs",
+    "test:dashboard-recovery": "esbuild src/services/dashboardState.ts src/services/authSession.ts --bundle --platform=node --format=esm --outdir=.test-build --out-extension:.js=.mjs && esbuild src/services/api.ts --bundle --platform=node --format=esm --outfile=.test-build/session-api.mjs && node --test tests/dashboard-recovery.test.mjs tests/session-lifecycle.test.mjs",
+    "test:learning-lifecycle": "esbuild src/services/learningLifecycle.ts --bundle --platform=node --format=esm --outfile=.test-build/learningLifecycle.mjs && esbuild src/services/learningState.ts --bundle --platform=node --format=esm --outfile=.test-build/learningState.mjs && node --test tests/learning-lifecycle.test.mjs tests/learning-flow.test.mjs",
+    "test:module-ai": "esbuild src/services/moduleAi.ts src/services/learningLifecycle.ts --bundle --platform=node --format=esm --outdir=.test-build --out-extension:.js=.mjs && node --test tests/module-ai.test.mjs tests/learning-lifecycle.test.mjs",
+    "test:chat-lifecycle": "esbuild src/services/chatLifecycle.ts src/services/moduleAi.ts --bundle --platform=node --format=esm --outdir=.test-build --out-extension:.js=.mjs && node --test tests/chat-lifecycle.test.mjs tests/module-ai.test.mjs",
+    "test:module-drafts": "esbuild src/services/moduleDrafts.ts src/services/authSession.ts src/services/learningLifecycle.ts --bundle --platform=node --format=esm --outdir=.test-build --out-extension:.js=.mjs && esbuild src/services/api.ts --bundle --platform=node --format=esm --outfile=.test-build/session-api.mjs && node --test tests/module-drafts.test.mjs tests/session-lifecycle.test.mjs tests/learning-lifecycle.test.mjs",
+    "test:dashboard-optional": "esbuild src/services/dashboardOptional.ts --bundle --platform=node --format=esm --outfile=.test-build/dashboardOptional.mjs && node --test tests/dashboard-optional.test.mjs",
     "set-admin": "tsx scripts/set-admin.ts"
   },
   "dependencies": {

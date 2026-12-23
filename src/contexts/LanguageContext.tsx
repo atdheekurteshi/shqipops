@@ -267,11 +267,20 @@ const LanguageContext = createContext<LanguageContextType | undefined>(undefined
 
 export const LanguageProvider: React.FC<{children: React.ReactNode}> = ({ children }) => {
   const [lang, setLang] = useState<Language>(() => {
-    return (localStorage.getItem('app_lang') as Language) || 'en';
+    try {
+      return localStorage.getItem('app_lang') === 'sq' ? 'sq' : 'en';
+    } catch {
+      return 'en';
+    }
   });
 
   useEffect(() => {
-    localStorage.setItem('app_lang', lang);
+    document.documentElement.lang = lang;
+    try {
+      localStorage.setItem('app_lang', lang);
+    } catch {
+      // The current page can still use the selected language.
+    }
   }, [lang]);
 
   const t = (key: string) => {

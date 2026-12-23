@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import {createDashboardOptional,usageReceipt,roadmapReceipt,type AiUsage} from '../services/dashboardOptional';
+import {createDashboardLoader} from '../services/dashboardState';
+import { useEffect, useState, useRef } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { CURRICULUM } from '../constants';
 import { CheckCircle2, Heart, PlayCircle, Sparkles, Award, Download, Zap, Compass, Loader2 } from 'lucide-react';
@@ -6,15 +8,25 @@ import ReactMarkdown from 'react-markdown';
 import confetti from 'canvas-confetti';
 import { useLanguage } from '../contexts/LanguageContext';
 import { apiFetch } from '../services/api';
-import { useToast } from '../contexts/ToastContext';
+import { createCheckoutLifecycle } from '../services/checkoutLifecycle';
+import { TOKEN_KEY } from '../services/api';
 import { DashboardSkeleton } from '../components/SkeletonLoader';
 import { KosovoDevOpsAvatar } from '../components/KosovoDevOpsAvatar';
 
 export default function Dashboard() {
   const [user, setUser] = useState<any>(null);
-  const { showToast } = useToast();
   const [progress, setProgress] = useState<Record<string, boolean>>({});
+  const [aiUsage,setAiUsage]=useState<AiUsage|null>(null);
+  const [usageBusy,setUsageBusy]=useState(false);
+  const [usageError,setUsageError]=useState<string|null>(null);
   const [loading, setLoading] = useState(true);
+  const [dashboardReady,setDashboardReady]=useState(false);
+  const [dashboardError,setDashboardError]=useState<string|null>(null);
+  const [rankingWarning,setRankingWarning]=useState<string|null>(null);
+  const [paymentMessage, setPaymentMessage] = useState<string | null>(null);
+  const [paymentChecking, setPaymentChecking] = useState(false);
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [leaderboard, setLeaderboard] = useState<any[]>([]);
   const navigate = useNavigate();
@@ -26,118 +38,47 @@ export default function Dashboard() {
   const [isGeneratingRoadmap, setIsGeneratingRoadmap] = useState(false);
   const [roadmapOutput, setRoadmapOutput] = useState<string | null>(null);
 
-  const handleGenerateRoadmap = async () => {
-    setIsGeneratingRoadmap(true);
-    setRoadmapOutput(null);
-    try {
-      const completedModules = Object.keys(progress).filter(k => progress[k]);
-      const res = await apiFetch('/api/ai/roadmap', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          completedModules,
-          targetGoal,
-          language: lang
-        })
-      });
-      const data = await res.json();
-      setRoadmapOutput(data.roadmap || 'Failed to generate roadmap.');
-    } catch (err) {
-      console.error('Roadmap error:', err);
-    } finally {
-      setIsGeneratingRoadmap(false);
-    }
+  const [roadmapError,setRoadmapError]=useState<string|null>(null);
+  const roadmapContext=JSON.stringify([localStorage.getItem(TOKEN_KEY),lang,targetGoal,progress]);
+  const currentRoadmap=useRef(roadmapContext);currentRoadmap.current=roadmapContext;
+  const usageActions=useRef<ReturnType<typeof createDashboardOptional<AiUsage>>|null>(null);
+  usageActions.current ??=createDashboardOptional(apiFetch,()=>localStorage.getItem(TOKEN_KEY)||'',usageReceipt,{busy:setUsageBusy,error:setUsageError,result:setAiUsage},'AI usage could not be verified. Refresh to check again; lessons remain available.');
+  const roadmapActions=useRef<ReturnType<typeof createDashboardOptional<string>>|null>(null);
+  roadmapActions.current ??=createDashboardOptional(apiFetch,()=>JSON.stringify([localStorage.getItem(TOKEN_KEY),currentRoadmap.current]),roadmapReceipt,{busy:setIsGeneratingRoadmap,error:setRoadmapError,result:setRoadmapOutput},'Roadmap could not be verified. Your goal is retained; refresh usage before trying again. An attempt may already have been counted.');
+  const refreshAiUsage=()=>{setAiUsage(null);return usageActions.current!.run('/api/ai/usage');};
+  useEffect(()=>{void refreshAiUsage();return()=>usageActions.current?.cancel();},[]);
+  useEffect(()=>{roadmapActions.current?.cancel();setIsGeneratingRoadmap(false);setRoadmapOutput(null);setRoadmapError(null);return()=>roadmapActions.current?.cancel();},[roadmapContext]);
+  const stopRoadmap=()=>{roadmapActions.current?.cancel();setIsGeneratingRoadmap(false);setRoadmapError('Stopped waiting. A server attempt may already have been counted. Your goal is retained; refresh usage before retrying.');};
+  const handleGenerateRoadmap=async()=>{
+    if(isGeneratingRoadmap)return;
+    if(!targetGoal.trim()||targetGoal.length>1024){setRoadmapError('Enter a career goal of 1–1024 characters.');return;}
+    if(!aiUsage?.enabled||aiUsage.remaining<=0){setRoadmapError('AI is unavailable or no verified attempts remain. Refresh usage before trying again.');return;}
+    setRoadmapOutput(null);setAiUsage(null);
+    await roadmapActions.current!.run('/api/ai/roadmap',{completedModules:Object.keys(progress).filter(k=>progress[k]),targetGoal:targetGoal.trim(),language:lang});
   };
 
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const userRes = await apiFetch('/api/auth/me');
-        if (!userRes.ok) {
-          navigate('/login');
-          return;
-        }
-        const userData = await userRes.json();
-        setUser(userData.user);
+  const dashboardLoader=useRef<ReturnType<typeof createDashboardLoader>|null>(null);
+  dashboardLoader.current ??=createDashboardLoader(apiFetch,CURRICULUM.map(m=>m.id),snapshot=>{
+    setUser(snapshot.user);setProgress(snapshot.progress);if(snapshot.leaderboard!==null)setLeaderboard(snapshot.leaderboard);
+    setRankingWarning(snapshot.warning);setDashboardError(null);setDashboardReady(true);
+  },setDashboardError,setLoading);
+  useEffect(()=>{void dashboardLoader.current!.load();return()=>dashboardLoader.current?.cancel();},[]);
+  const reloadDashboard=()=>{setDashboardError(null);void dashboardLoader.current!.load();};
 
-        const [progRes, leadRes] = await Promise.all([
-          apiFetch('/api/progress'),
-          apiFetch('/api/leaderboard')
-        ]);
-        
-        const progData = await progRes.json();
-        const leadData = await leadRes.json();
-        
-        const progMap: Record<string, boolean> = {};
-        progData.progress.forEach((p: any) => {
-          progMap[p.module_id] = p.completed === 1;
-        });
-        setProgress(progMap);
-        setLeaderboard(leadData.leaderboard);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
-  }, [navigate]);
-
-  const handleContribute = async () => {
-    try {
-      const res = await apiFetch('/api/contribute', { method: 'POST' });
-      const data = await res.json();
-      
-      if (data.url) {
-        // Redirect to real Stripe checkout
-        window.location.href = data.url;
-        return;
-      }
-      
-      showToast(data.error || 'Payments are temporarily unavailable', { type: 'error' });
-    } catch (err) {
-      console.error(err);
-      showToast('Payments are temporarily unavailable', { type: 'error' });
-    }
-  };
-
-  useEffect(() => {
-    if (searchParams.get('payment') === 'success') {
-      setShowSuccessModal(true);
-      // PRO is granted by the Stripe webhook, which can land a few seconds after the redirect.
-      let attempts = 0;
-      const refresh: any = setInterval(async () => {
-        attempts += 1;
-        try {
-          const userRes = await apiFetch('/api/auth/me');
-          const userData = await userRes.json();
-          if (userData.user) setUser(userData.user);
-          if (userData.user?.is_contributor || attempts >= 10) clearInterval(refresh);
-        } catch {
-          if (attempts >= 10) clearInterval(refresh);
-        }
-      }, 2000);
-      const duration = 3 * 1000;
-      const animationEnd = Date.now() + duration;
-      const defaults = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 100 };
-
-      const randomInRange = (min: number, max: number) => Math.random() * (max - min) + min;
-
-      const interval: any = setInterval(function() {
-        const timeLeft = animationEnd - Date.now();
-
-        if (timeLeft <= 0) {
-          return clearInterval(interval);
-        }
-
-        const particleCount = 50 * (timeLeft / duration);
-        confetti(Object.assign({}, defaults, { particleCount, origin: { x: randomInRange(0.1, 0.3), y: Math.random() - 0.2 } }));
-        confetti(Object.assign({}, defaults, { particleCount, origin: { x: randomInRange(0.7, 0.9), y: Math.random() - 0.2 } }));
-      }, 250);
-
-      return () => { clearInterval(interval); clearInterval(refresh); };
-    }
-  }, [searchParams]);
+  const paymentActions=useRef<ReturnType<typeof createCheckoutLifecycle>|null>(null);
+  paymentActions.current ??=createCheckoutLifecycle(apiFetch,()=>localStorage.getItem(TOKEN_KEY)||'',{
+    busy:mode=>{setCheckoutBusy(mode==='checkout');setPaymentChecking(mode==='verify');},
+    message:setPaymentMessage,clear:()=>setShowSuccessModal(false),
+    verified:account=>{setUser(account);setShowSuccessModal(true);setPaymentMessage(null);},
+    redirect:url=>window.location.assign(url)
+  });
+  const handleContribute=()=>paymentActions.current!.checkout();
+  const verifyReturnedPayment=()=>paymentActions.current!.verify(searchParams.get('session_id')||'');
+  useEffect(()=>{
+    setCheckoutBusy(false);setPaymentChecking(false);setShowSuccessModal(false);setPaymentMessage(null);
+    if(searchParams.get('payment')==='success')void verifyReturnedPayment();
+    return()=>paymentActions.current?.cancel();
+  },[searchParams]);
 
   const closeSuccessModal = () => {
     setShowSuccessModal(false);
@@ -151,7 +92,8 @@ export default function Dashboard() {
     window.print();
   };
 
-  if (loading) return <DashboardSkeleton />;
+  if (loading&&!dashboardReady) return <DashboardSkeleton />;
+  if(!dashboardReady)return <section className="max-w-3xl mx-auto p-6"><h1 className="text-2xl font-bold">Dashboard unavailable</h1><p role="alert">{dashboardError}</p><p>Unconfirmed progress is not shown as zero. Your saved learning has not been changed.</p><button onClick={reloadDashboard} className="min-h-[44px] p-3 underline">Reload dashboard data</button><Link to="/login" className="p-3 underline">Sign in again</Link></section>;
 
   const completedCount = Object.values(progress).filter(Boolean).length;
   const totalModules = CURRICULUM.length;
@@ -160,6 +102,22 @@ export default function Dashboard() {
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6 sm:py-8 relative">
+      {dashboardError && <p role="alert" className="p-4 border border-amber-400 rounded-xl">{dashboardError}</p>}
+      {loading&&<p role="status">Refreshing confirmed dashboard data…</p>}
+      <button disabled={loading} onClick={reloadDashboard} className="min-h-[44px] p-3 underline">Reload dashboard data</button>
+      <div className="border border-zinc-700 rounded-xl p-4 mb-4" role="status">
+        <p>{aiUsage ? (aiUsage.enabled ? `AI attempts today: ${aiUsage.used} / ${aiUsage.limit}. Remaining: ${aiUsage.remaining}.` : 'AI service is currently disabled. Lessons remain available.') : 'AI usage status is unavailable.'}</p>
+        <button disabled={usageBusy} className="min-h-[44px] p-3 underline" onClick={refreshAiUsage}>Refresh AI usage</button>
+        {usageBusy&&<p role="status">Checking AI usage…</p>}
+        {usageError&&<p role="alert">{usageError}</p>}
+        {usageBusy&&<button className="min-h-[44px] p-3 underline" onClick={()=>{usageActions.current?.cancel();setUsageBusy(false);setAiUsage(null);setUsageError('Stopped checking AI usage. Refresh to check again.');}}>Stop checking AI usage</button>}
+        {aiUsage&&<p>Last checked server day: {aiUsage.day}. Usage can change; refresh before another attempt.</p>}
+      </div>
+      {paymentChecking && <p role="status">Checking payment confirmation...</p>}
+      {(paymentChecking||checkoutBusy)&&<button className="min-h-[44px] p-3 underline" onClick={()=>paymentActions.current?.cancel(true)}>Stop waiting for payment response</button>}
+      {paymentMessage && <div role="alert" className="border border-amber-400 rounded-xl p-4 mb-6"><p>{paymentMessage}</p>
+        {searchParams.get('session_id') && <button disabled={paymentChecking||checkoutBusy} onClick={verifyReturnedPayment} className="underline">Check payment again</button>}
+      </div>}
       {showCertificate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm print:bg-white print:p-0">
           <div className="bg-zinc-900 border border-emerald-500/30 rounded-2xl p-12 max-w-3xl w-full shadow-[0_0_50px_rgba(16,185,129,0.15)] text-center relative print:bg-white print:border-none print:shadow-none print:text-black">
@@ -244,6 +202,7 @@ export default function Dashboard() {
         
         {!user?.is_contributor && (
           <button 
+            disabled={checkoutBusy||paymentChecking}
             onClick={handleContribute}
             className="group flex items-center gap-2 px-5 py-2.5 bg-zinc-900/80 backdrop-blur-sm border border-white/10 rounded-xl hover:bg-zinc-800 hover:border-rose-500/30 transition-all duration-300 text-sm font-medium shadow-lg"
           >
@@ -306,6 +265,7 @@ export default function Dashboard() {
             <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20 uppercase tracking-widest">Live</span>
           </div>
           <div className="space-y-3 flex-1">
+            {rankingWarning&&<p role="status">{rankingWarning}</p>}
             {leaderboard.map((entry, idx) => (
               <div key={idx} className="flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950/40 border border-white/5 hover:border-emerald-500/20 transition-colors">
                 <div className={`w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-bold shrink-0 ${idx === 0 ? 'bg-amber-500 text-zinc-950' : idx === 1 ? 'bg-zinc-300 text-zinc-950' : idx === 2 ? 'bg-orange-600 text-white' : 'bg-zinc-800 text-zinc-400'}`}>
@@ -351,7 +311,8 @@ export default function Dashboard() {
                 <p className="text-zinc-500 text-sm">{t('dashboard.help_keep')}</p>
               </div>
             </div>
-            <button onClick={handleContribute} className="px-8 py-3 bg-white text-zinc-950 font-bold rounded-xl hover:bg-zinc-200 transition-all shadow-lg whitespace-nowrap">
+            <button disabled={checkoutBusy||paymentChecking}
+            onClick={handleContribute} className="px-8 py-3 bg-white text-zinc-950 font-bold rounded-xl hover:bg-zinc-200 transition-all shadow-lg whitespace-nowrap">
               {t('dashboard.learn_more')}
             </button>
           </div>
@@ -379,15 +340,17 @@ export default function Dashboard() {
           <div className="flex items-center gap-2">
             <input
               type="text"
+              aria-label="Career goal"
+              maxLength={1024}
               value={targetGoal}
               onChange={e => setTargetGoal(e.target.value)}
               placeholder={lang === 'sq' ? 'P.sh. Cloud Architect, DevOps Engineer' : 'e.g. Cloud Architect, SRE'}
-              className="bg-zinc-900 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white focus:border-emerald-500 outline-none w-48 md:w-64"
+              className="min-h-[44px] bg-zinc-900 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white focus:border-emerald-500 outline-none w-48 md:w-64"
             />
             <button
               onClick={handleGenerateRoadmap}
-              disabled={isGeneratingRoadmap}
-              className="px-4 py-2 bg-emerald-500 text-zinc-950 font-bold rounded-xl text-xs hover:bg-emerald-400 transition-all flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+              disabled={isGeneratingRoadmap||!aiUsage?.enabled||aiUsage.remaining<=0}
+              className="min-h-[44px] px-4 py-2 bg-emerald-500 text-zinc-950 font-bold rounded-xl text-xs hover:bg-emerald-400 transition-all flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
             >
               {isGeneratingRoadmap ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
               <span>{lang === 'sq' ? 'Gjenero Planin' : 'Generate Plan'}</span>
@@ -395,6 +358,10 @@ export default function Dashboard() {
           </div>
         </div>
 
+        {isGeneratingRoadmap&&<p role="status">Generating optional AI roadmap…</p>}
+        {isGeneratingRoadmap&&<button className="min-h-[44px] p-3 underline" onClick={stopRoadmap}>Stop waiting for roadmap</button>}
+        {roadmapError&&<p role="alert">{roadmapError}</p>}
+        <p className="text-xs text-zinc-400">Optional AI-generated guidance; not a verified assessment or saved learning record.</p>
         {roadmapOutput && (
           <div className="mt-4 p-5 rounded-2xl bg-zinc-950/80 border border-emerald-500/30 text-xs text-zinc-300 space-y-2">
             <div className="prose prose-invert prose-emerald max-w-none text-xs leading-relaxed">

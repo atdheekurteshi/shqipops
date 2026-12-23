@@ -6,7 +6,7 @@ import Database from 'better-sqlite3';
 const email = process.argv[2]?.trim().toLowerCase();
 const revoke = process.argv.includes('--revoke');
 
-if (!email) {
+if (!email || email.startsWith('--')) {
   console.error('Usage: npm run set-admin -- <email> [--revoke]');
   process.exit(1);
 }
