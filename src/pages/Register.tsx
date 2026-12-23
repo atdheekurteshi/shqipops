@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Terminal, Mail, Lock, User, ArrowRight, Check, AlertCircle } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { apiFetch } from '../services/api';
+import { apiFetch,TOKEN_KEY } from '../services/api';
+import {createSignInAttempt,SignInCancelled,safeSignInDestination} from '../services/signInAttempt';
 
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 const REQ_MIN_LENGTH = 8;
@@ -25,6 +26,9 @@ export default function Register() {
   const [error, setError] = useState('');
   const [shake, setShake] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const mounted=useRef(true),attempt=useRef<ReturnType<typeof createSignInAttempt>|null>(null);
+  attempt.current ??= createSignInAttempt(apiFetch,()=>localStorage.getItem(TOKEN_KEY),setIsLoading);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;attempt.current?.cancel();};},[]);
 
   const navigate = useNavigate();
   const { t } = useLanguage();
@@ -50,6 +54,7 @@ export default function Register() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(attempt.current?.isBusy())return;
     setTouchedName(true);
     setTouchedEmail(true);
     setTouchedPassword(true);
@@ -61,29 +66,14 @@ export default function Register() {
       return;
     }
 
-    setIsLoading(true);
-
     try {
-      const res = await apiFetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), email: email.trim(), password }),
-      });
-
-      const data = await res.json();
-      if (data.success && data.token && data.user) {
-        loginToken(data.token, data.user);
-        showToast(`Mirë se vini në ShqipOps, ${data.user.name}!`, { type: 'success' });
-        navigate('/dashboard', { replace: true });
-      } else {
-        triggerShake();
-        setError(data.error || 'Regjistrimi dështoi. Email-i mund të jetë i përdorur tashmë.');
-      }
-    } catch (err: any) {
-      triggerShake();
-      setError(err.message || 'Ndodhi një gabim në lidhje.');
-    } finally {
-      setIsLoading(false);
+      const signedIn=await attempt.current!.run('/api/auth/register',{ name: name.trim(), email: email.trim(), password },loginToken);
+      if(!mounted.current)return;
+      showToast(`Mirësevjen, ${signedIn.name}!`, {type:'success'});
+      navigate('/dashboard',{replace:true});
+    } catch(error) {
+      if(error instanceof SignInCancelled || !mounted.current)return;
+      triggerShake();setError(error instanceof Error?error.message:'Sign-in could not be confirmed. Please try again.');
     }
   };
 
