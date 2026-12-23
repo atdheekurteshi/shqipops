@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { CheckCircle2, XCircle, Clock, Github, ExternalLink, Loader2, Search, Sparkles } from 'lucide-react';
 import { apiFetch } from '../services/api';
 
@@ -7,32 +7,46 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [reviewingId, setReviewingId] = useState<number | null>(null);
   const [feedback, setFeedback] = useState('');
+  const [reviewError,setReviewError]=useState<string|null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [isAutoGrading, setIsAutoGrading] = useState<number | null>(null);
 
+  const alive=useRef(true),reviewBusy=useRef(false),reviewView=useRef<object|null>(null);
+  const [isReviewSaving,setIsReviewSaving]=useState(false);
+  const aiAttempt=useRef<AbortController|null>(null);
+  const cancelAiDraft=()=>{aiAttempt.current?.abort();aiAttempt.current=null;if(alive.current)setIsAutoGrading(null);};
+  const renderedReview={};reviewView.current=renderedReview;
+  const ownsReviewView=()=>alive.current&&reviewView.current===renderedReview;
   useEffect(() => {
-    fetchSubmissions();
+    alive.current=true;void fetchSubmissions();
+    return()=>{alive.current=false;reviewView.current=null;aiAttempt.current?.abort();aiAttempt.current=null;};
   }, []);
 
   const fetchSubmissions = async () => {
+    if(!alive.current)return;
+    cancelAiDraft();
     try {
       const res = await apiFetch('/api/admin/submissions');
       if (res.ok) {
         const data = await res.json();
-        setSubmissions(data.submissions);
+        if(alive.current)setSubmissions(data.submissions);
       }
     } catch (err) {
       console.error(err);
     } finally {
-      setLoading(false);
+      if(alive.current)setLoading(false);
     }
   };
 
   const handleAiAutoGrade = async (sub: any) => {
-    setIsAutoGrading(sub.id);
+    if(!ownsReviewView()||reviewBusy.current||aiAttempt.current||reviewingId!==sub.id)return;
+    reviewView.current=null;
+    const attempt=new AbortController();aiAttempt.current=attempt;
+    const ownsAttempt=()=>alive.current&&aiAttempt.current===attempt&&!attempt.signal.aborted;
+    setIsAutoGrading(sub.id);setReviewError(null);
     try {
       const res = await apiFetch('/api/ai/review-submission', {
-        method: 'POST',
+        method: 'POST', signal:attempt.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           moduleTitle: sub.module_id,
@@ -41,32 +55,42 @@ export default function AdminDashboard() {
           githubUrl: sub.github_url
         })
       });
+      if(!ownsAttempt())return;
+      if(!res.ok)throw new Error('Draft unavailable');
       const data = await res.json();
-      if (data.review) {
-        setFeedback(`[AI Score: ${data.review.score}/100 - ${data.review.status}]\n${data.review.feedback}`);
-      }
-    } catch (err) {
-      console.error('AI autograde error:', err);
+      if(!ownsAttempt())return;
+      const review=data?.review;
+      if(!review||typeof review.score!=='number'||!Number.isFinite(review.score)||review.score<0||review.score>100||!['approved','needs_revision'].includes(review.status)||typeof review.feedback!=='string'||!review.feedback.trim())throw new Error('Invalid draft');
+      const draft=`[AI Score: ${review.score}/100 - ${review.status}]\n${review.feedback}`;
+      if(draft.length>10000)throw new Error('Draft too long');
+      setFeedback(draft);
+    } catch {
+      if(ownsAttempt())setReviewError('AI draft was not completed. Your note is retained. Retry Auto-Draft Feedback with AI when ready.');
     } finally {
-      setIsAutoGrading(null);
+      if(ownsAttempt()){aiAttempt.current=null;setIsAutoGrading(null);}
     }
   };
 
   const handleReview = async (id: number, status: 'approved' | 'rejected') => {
+    if(!ownsReviewView()||reviewBusy.current||reviewingId!==id||aiAttempt.current||isAutoGrading!==null)return;
+    reviewView.current=null;reviewBusy.current=true;setIsReviewSaving(true);
+    setReviewError(null);
     try {
       const res = await apiFetch(`/api/admin/submissions/${id}/review`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status, admin_feedback: feedback })
       });
+      if(!alive.current)return;
       if (res.ok) {
         setReviewingId(null);
         setFeedback('');
-        fetchSubmissions();
-      }
-    } catch (err) {
-      console.error(err);
-    }
+        void fetchSubmissions();
+      }else{setReviewError(res.status===409?'A newer submission exists. Your note is retained. Reload saved submissions and review the latest revision.':'Review save was not confirmed. Your note is retained. Reload saved submissions before retrying.');}
+    } catch {
+      if(!alive.current)return;
+      setReviewError('Review save was not confirmed. Your note is retained. Reload saved submissions before retrying.');
+    } finally {reviewBusy.current=false;if(alive.current)setIsReviewSaving(false);}
   };
 
   const filteredSubmissions = submissions.filter(s => 
@@ -82,6 +106,7 @@ export default function AdminDashboard() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8">
+      {reviewError&&<div role="alert" className="border border-amber-500 p-4 mb-6 text-amber-200"><p>{reviewError}</p><button type="button" className="min-h-[48px] underline" onClick={()=>void fetchSubmissions()}>Reload saved submissions</button></div>}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-8">
         <div>
           <h1 className="text-3xl font-bold text-white mb-2">Instructor Dashboard</h1>
@@ -159,7 +184,8 @@ export default function AdminDashboard() {
 
                 {sub.status === 'submitted' && reviewingId !== sub.id && (
                   <button 
-                    onClick={() => setReviewingId(sub.id)}
+                    disabled={isReviewSaving}
+                    onClick={() => {if(ownsReviewView()&&!reviewBusy.current){reviewView.current=null;cancelAiDraft();setReviewingId(sub.id);}}}
                     className="px-6 py-2.5 bg-white text-zinc-950 font-bold rounded-xl hover:bg-zinc-200 transition-all text-sm"
                   >
                     Start Reviewing
@@ -173,7 +199,7 @@ export default function AdminDashboard() {
                       <button
                         type="button"
                         onClick={() => handleAiAutoGrade(sub)}
-                        disabled={isAutoGrading === sub.id}
+                        disabled={isReviewSaving||isAutoGrading === sub.id}
                         className="px-3 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
                       >
                         {isAutoGrading === sub.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
@@ -182,25 +208,29 @@ export default function AdminDashboard() {
                     </div>
                     <textarea 
                       value={feedback}
-                      onChange={e => setFeedback(e.target.value)}
+                      disabled={isReviewSaving}
+                      onChange={e => {if(!ownsReviewView()||reviewBusy.current)return;reviewView.current=null;cancelAiDraft();setFeedback(e.target.value);}}
                       placeholder="Great job on the configuration. Consider using environment variables next time..."
                       className="w-full bg-zinc-950 border border-white/10 rounded-xl p-4 text-sm text-white focus:border-emerald-500 outline-none mb-4 min-h-[120px]"
                     />
                     <div className="flex gap-3">
                       <button 
+                        disabled={isReviewSaving||isAutoGrading!==null}
                         onClick={() => handleReview(sub.id, 'approved')}
                         className="flex-1 py-2.5 bg-emerald-500 text-zinc-950 font-bold rounded-xl hover:bg-emerald-400 transition-all flex items-center justify-center gap-2"
                       >
                         <CheckCircle2 className="w-4 h-4" /> Approve & Unlock Next
                       </button>
                       <button 
+                        disabled={isReviewSaving||isAutoGrading!==null}
                         onClick={() => handleReview(sub.id, 'rejected')}
                         className="flex-1 py-2.5 bg-rose-500 text-white font-bold rounded-xl hover:bg-rose-600 transition-all flex items-center justify-center gap-2"
                       >
                         <XCircle className="w-4 h-4" /> Reject & Request Cleanup
                       </button>
                       <button 
-                        onClick={() => setReviewingId(null)}
+                        disabled={isReviewSaving}
+                        onClick={() => {if(ownsReviewView()&&!reviewBusy.current){reviewView.current=null;cancelAiDraft();setReviewingId(null);}}}
                         className="px-6 py-2.5 bg-zinc-800 text-zinc-400 font-bold rounded-xl hover:bg-zinc-700 transition-all"
                       >
                         Cancel

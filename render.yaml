@@ -17,9 +17,15 @@ services:
       # visitor looks like the same IP and shares one login rate limit.
       - key: TRUST_PROXY
         value: "3"
-      - key: APP_URL
+      - key: APP_ORIGIN
         sync: false
       - key: GEMINI_API_KEY
+        sync: false
+      - key: AI_ENABLED
+        sync: false
+      - key: AI_DAILY_USER_LIMIT
+        sync: false
+      - key: AI_DAILY_GLOBAL_LIMIT
         sync: false
       - key: STRIPE_SECRET_KEY
         sync: false

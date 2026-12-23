@@ -27,10 +27,11 @@ backup path would corrupt the backup.
 | Variable | Value |
 | --- | --- |
 | `JWT_SECRET` | Random, at least 32 characters. Render generates it. Changing it logs everyone out. |
-| `APP_URL` | Public address, such as `https://shqipops.com` |
+| `APP_ORIGIN` | Public address with no path, such as `https://shqipops.com`. Checkout is off without it. |
 | `TRUST_PROXY` | Number of proxies in front of the app: 3 on Render, 1 behind a single Nginx or Caddy |
-| `GEMINI_API_KEY` | AI tutor |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Payments. Checkout is off unless both are set. |
+| `GEMINI_API_KEY`, `AI_ENABLED` | AI features. Off unless `AI_ENABLED` is `true` and both limits below are set. |
+| `AI_DAILY_USER_LIMIT`, `AI_DAILY_GLOBAL_LIMIT` | AI requests allowed per day for one user and for everyone together, such as `30` and `500`. This caps requests, not money, so also set a budget alert with Google. |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Payments. Checkout is off unless both and `APP_ORIGIN` are set. |
 | `BACKUP_BUCKET` | Bucket name. **Without it nothing is backed up**, and the log says so at startup. |
 | `BACKUP_ENDPOINT` | R2: `https://<account id>.r2.cloudflarestorage.com`. Leave empty for AWS S3. |
 | `BACKUP_REGION` | `auto` for R2, otherwise the bucket's region |
