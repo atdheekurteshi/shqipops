@@ -1,12 +1,13 @@
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { CURRICULUM } from '../constants';
-import { LESSONS } from '../data/lessons';
+import { LESSONS, type LessonContent } from '../data/lessons';
 import { ArrowLeft, CheckCircle2, Circle, Send, Sparkles, Loader2, PlayCircle, Hexagon, Terminal as TerminalIcon, AlertCircle, Plus, Trash2, MessageSquare, History, X, HelpCircle, Check, Award, FileText } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import confetti from 'canvas-confetti';
 import { useLanguage } from '../contexts/LanguageContext';
 import Terminal from '../components/Terminal';
+import LessonPanel from '../components/LessonPanel';
 import { apiFetch } from '../services/api';
 import {useModuleDraftVault} from '../contexts/ModuleDraftContext';
 import {hasModuleDraft,emptyModuleDraft} from '../services/moduleDrafts';
@@ -47,7 +48,8 @@ function ModuleContent() {
   const [isTyping, setIsTyping] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const [terminalOutput, setTerminalOutput] = useState('');
-  const [activeLesson, setActiveLesson] = useState<any>(null);
+  const moduleLessons = useMemo(() => Object.values(LESSONS).filter(l => l.moduleId === id), [id]);
+  const [activeLesson, setActiveLesson] = useState<LessonContent | null>(null);
 
   // Expanded chat sessions state
   const [sessions, setSessions] = useState<any[]>([]);
@@ -216,7 +218,6 @@ function ModuleContent() {
     
     // Find structured lesson data
     const structured = Object.values(LESSONS).find(l => l.moduleId === id);
-    if (structured) setActiveLesson(structured);
 
     setCompleted(false);setSubmissionStatus(null);setActiveLesson(structured || null);
     setGithubUrl('');setExplanation('');submissionAttempt.current=null;
@@ -388,56 +389,18 @@ function ModuleContent() {
                 </div>
               </div>
 
+              {/* Lessons */}
+              <div>
+                <h3 className="text-lg font-bold mb-4 tracking-tight">{t('module.lessons')}</h3>
+                <LessonPanel lessons={moduleLessons} active={activeLesson} onSelect={setActiveLesson} lang={lang} />
+              </div>
+
               {/* Interactive Lab Section */}
               <div>
                 <div className="flex items-center gap-2 mb-4">
                   <TerminalIcon className="w-5 h-5 text-emerald-400" />
                   <h3 className="text-lg font-bold text-white tracking-tight">{t('module.lab')}</h3>
                 </div>
-
-                {activeLesson && (
-                  <div className="mb-6 p-6 rounded-2xl bg-zinc-900/50 border border-emerald-500/10 animate-in fade-in slide-in-from-top-4">
-                    <div className="flex items-center gap-2 mb-4">
-                      <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
-                      <h4 className="text-sm font-bold text-emerald-400 uppercase tracking-widest">{activeLesson.title[lang]}</h4>
-                    </div>
-                    
-                    <div className="space-y-4">
-                      <div>
-                        <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider block mb-1">Lab Goal</span>
-                        <p className="text-zinc-300 text-sm leading-relaxed">{activeLesson.labGoal[lang]}</p>
-                      </div>
-                      
-                      <div>
-                        <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider block mb-1">Instructions</span>
-                        <p className="text-zinc-300 text-sm leading-relaxed">{activeLesson.instructions[lang]}</p>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
-                        <div className="p-4 rounded-xl bg-zinc-950 border border-white/5">
-                          <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider block mb-2">Checklist</span>
-                          <ul className="space-y-2">
-                            {activeLesson.validationChecklist[lang].map((item: string, i: number) => (
-                              <li key={i} className="flex items-center gap-2 text-xs text-zinc-400">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-500/50" /> {item}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                        <div className="p-4 rounded-xl bg-rose-500/5 border border-rose-500/10">
-                          <span className="text-[10px] text-rose-400/70 font-bold uppercase tracking-wider block mb-2">Watch out for</span>
-                          <ul className="space-y-2">
-                            {activeLesson.commonErrors[lang].map((error: string, i: number) => (
-                              <li key={i} className="flex items-center gap-2 text-xs text-rose-400/60">
-                                <AlertCircle className="w-3 h-3" /> {error}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
 
                 <div className="aspect-video bg-zinc-950 rounded-2xl border border-white/10 flex flex-col overflow-hidden relative shadow-2xl mb-8">
                   <div className="bg-zinc-900 border-b border-white/10 px-4 py-2 flex items-center justify-between">
@@ -580,21 +543,6 @@ function ModuleContent() {
                       </button>
                     </form>
                   )}
-                </div>
-              </div>
-
-              {/* Lessons Grid */}
-              <div>
-                <h3 className="text-lg font-bold mb-4 tracking-tight">{t('module.lessons')}</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {module.lessons[lang].map((lesson: string, i: number) => (
-                    <div key={i} className="flex items-center gap-4 p-4 rounded-xl bg-zinc-950/50 border border-white/5 hover:border-emerald-500/30 hover:bg-zinc-900 transition-all duration-300 group">
-                      <div className="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center text-xs font-mono text-zinc-400 group-hover:bg-emerald-500/20 group-hover:text-emerald-400 transition-colors border border-white/5 group-hover:border-emerald-500/30">
-                        {(i + 1).toString().padStart(2, '0')}
-                      </div>
-                      <span className="text-zinc-300 group-hover:text-white transition-colors font-medium text-sm">{lesson}</span>
-                    </div>
-                  ))}
                 </div>
               </div>
             </div>
