@@ -1,0 +1,18 @@
+# Streams every database change to an S3-compatible bucket. Values come from BACKUP_* variables.
+access-key-id: ${BACKUP_ACCESS_KEY_ID}
+secret-access-key: ${BACKUP_SECRET_ACCESS_KEY}
+
+# One full copy a day, kept 30 days. Any moment in that window can be restored.
+snapshot:
+  interval: 24h
+  retention: 720h
+
+dbs:
+  - path: ${DB_PATH}
+    replica:
+      type: s3
+      bucket: ${BACKUP_BUCKET}
+      path: ${BACKUP_PATH:-shqipops}
+      endpoint: ${BACKUP_ENDPOINT}
+      region: ${BACKUP_REGION}
+      sync-interval: 10s
