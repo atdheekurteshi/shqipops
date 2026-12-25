@@ -165,3 +165,35 @@ test('chat requires a session belonging to the caller and requested module', asy
   assert.equal(firstChat.status, 503);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM chat_sessions WHERE module_id='git'").get().count,0);
 });
+
+test('students cannot self-complete a module until its submission is approved', async t => {
+  const { directory, post } = await start(t, false);
+  const registration = await post('/api/auth/register', { name: 'Progress test', email: 'progress@example.invalid', password: 'local-test-password' });
+  const { token, user } = await registration.json();
+  const headers = { authorization: `Bearer ${token}` };
+  const db = new Database(join(directory, 'devops.db'));
+  t.after(() => db.close());
+  const done = () => db.prepare("SELECT completed FROM progress WHERE user_id = ? AND module_id = 'mod-1'").get(user.id)?.completed ?? 0;
+  assert.equal((await post('/api/progress', { module_id: 'mod-1', completed: true }, headers)).status, 403);
+  assert.equal(done(), 0);
+  db.prepare("INSERT INTO submissions (user_id, module_id, github_url, explanation, status) VALUES (?, 'mod-1', 'https://github.com/x/y', 'x', 'submitted')").run(user.id);
+  assert.equal((await post('/api/progress', { module_id: 'mod-1', completed: true }, headers)).status, 403);
+  db.prepare("UPDATE submissions SET status = 'approved' WHERE user_id = ?").run(user.id);
+  assert.equal((await post('/api/progress', { module_id: 'mod-1', completed: true }, headers)).status, 200);
+  assert.equal(done(), 1);
+  assert.equal((await post('/api/progress', { module_id: 'mod-1', completed: false }, headers)).status, 200);
+  assert.equal(done(), 0);
+});
+
+test('registration validates input, rejects duplicates and login is case-insensitive and rate limited', async t => {
+  const { post } = await start(t, false);
+  const reg = body => post('/api/auth/register', { name: 'Reg test', ...body });
+  assert.equal((await reg({ email: 'not-an-email', password: 'local-test-password' })).status, 400);
+  assert.equal((await reg({ email: 'short@example.invalid', password: 'short' })).status, 400);
+  assert.equal((await reg({ email: 'Case@Example.invalid', password: 'local-test-password' })).status, 200);
+  assert.equal((await reg({ email: 'case@example.invalid', password: 'local-test-password' })).status, 409);
+  assert.equal((await post('/api/auth/login', { email: 'CASE@example.invalid', password: 'local-test-password' })).status, 200);
+  let last;
+  for (let i = 0; i < 10; i++) last = await post('/api/auth/login', { email: 'case@example.invalid', password: 'wrong-password' });
+  assert.equal(last.status, 429);
+});

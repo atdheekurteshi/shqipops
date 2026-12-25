@@ -43,7 +43,8 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
      return route.fulfill({json:{success:true}});
     }
     if(path==='/api/progress')return route.fulfill({json:{progress:recovered?[{module_id:'mod-1',completed:1}]:[]}});
-    if(path==='/api/submissions')return route.fulfill({json:{submissions:[]}});
+    // Marking complete requires an approved project submission.
+    if(path==='/api/submissions')return route.fulfill({json:{submissions:[{id:1,module_id:'mod-1',status:'approved',github_url:'https://github.com/fixture/repo',explanation:'Approved fixture',terminal_output:'',created_at:'2026-12-01T00:00:00Z'}]}});
     if(path.startsWith('/api/chat/sessions/'))return route.fulfill({json:{sessions:[]}});
     return route.fulfill({status:503,json:{error:'Fixture disabled'}});
    });

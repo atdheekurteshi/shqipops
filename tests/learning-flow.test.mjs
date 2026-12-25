@@ -21,7 +21,11 @@ async function start(t,dir){
 }
 const submission=(request_id='local-request-001')=>({module_id:'mod-1',github_url:'https://github.com/fixture/repo',explanation:'Fixture explanation',terminal_output:'Fixture output',request_id});
 test('registered learner completion → saved reload → process restart → explicit reset',async t=>{
- const s=await start(t),u=await s.register('learner');assert.equal((await s.post('/api/progress',{module_id:'mod-1',completed:true},u.token)).status,200);
+ const s=await start(t),u=await s.register('learner');
+ // Completion requires an approved project submission; self-marking without one is refused.
+ assert.equal((await s.post('/api/progress',{module_id:'mod-1',completed:true},u.token)).status,403);
+ {const db=new Database(join(s.dir,'devops.db'));db.prepare("INSERT INTO submissions(user_id,module_id,github_url,explanation,status) VALUES(?,'mod-1','https://github.com/fixture/repo','Fixture','approved')").run(u.user.id);db.close();}
+ assert.equal((await s.post('/api/progress',{module_id:'mod-1',completed:true},u.token)).status,200);
  assert.equal((await readLearningState('mod-1',s.request(u.token))).completed,true);assert.equal((await readLearningState('mod-2',s.request(u.token))).completed,false);
  await s.stop();const again=await start(t,s.dir);assert.equal((await readLearningState('mod-1',again.request(u.token))).completed,true);
  assert.equal((await again.post('/api/progress',{module_id:'mod-1',completed:false},u.token)).status,200);assert.equal((await readLearningState('mod-1',again.request(u.token))).completed,false);

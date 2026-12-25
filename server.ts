@@ -7,6 +7,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import cookieParser from 'cookie-parser';
 import Stripe from 'stripe';
+import crypto from 'crypto';
 import {validModule,validSubmission} from './server/learningInput';
 import { createAiBudget, validAiInput } from './server/aiBudget';
 import { CONTRIBUTION_AMOUNT, CONTRIBUTION_CURRENCY, publicOrigin, checkoutUrl, matchesPayment } from './server/paymentPolicy';
@@ -22,10 +23,42 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
 // Stripe must receive the original bytes before the JSON parser.
 app.use('/api/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json());
+// Behind a reverse proxy (Render, Fly, Nginx...) set TRUST_PROXY=1 so rate limiting sees real client IPs.
+if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY);
 app.use(cookieParser());
 
 // Database setup
-const db = new Database('devops.db');
+const db = new Database(process.env.DB_PATH || 'devops.db');
+
+const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+const MIN_PASSWORD_LENGTH = 8;
+// Used so that a login for an unknown email takes as long as a wrong password.
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10);
+
+// Minimal in-memory rate limiter for auth endpoints (per IP, per route).
+function rateLimit(maxAttempts: number, windowMs: number) {
+  const hits = new Map<string, { count: number; resetAt: number }>();
+  return (req: any, res: any, next: any) => {
+    const key = `${req.ip}:${req.path}`;
+    const now = Date.now();
+    const entry = hits.get(key);
+    if (!entry || entry.resetAt <= now) {
+      hits.set(key, { count: 1, resetAt: now + windowMs });
+      if (hits.size > 10000) {
+        for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
+      }
+      return next();
+    }
+    entry.count += 1;
+    if (entry.count > maxAttempts) {
+      res.setHeader('Retry-After', Math.ceil((entry.resetAt - now) / 1000));
+      return res.status(429).json({ error: 'Too many attempts. Please try again later.' });
+    }
+    next();
+  };
+}
+const authRateLimit = rateLimit(Number(process.env.AUTH_RATE_LIMIT) || 10, 15 * 60 * 1000);
+// Admin roles are never granted by email. Grant one with: npm run set-admin -- user@example.com
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
@@ -186,11 +219,20 @@ const adminOnly = (req: any, res: any, next: any) => {
 };
 
 // API Routes
-app.post('/api/auth/register', (req, res) => {
-  const { name, email, password } = req.body;
-  
-  if (typeof name !== 'string' || typeof email !== 'string' || typeof password !== 'string' || !name.trim() || !email.trim() || !password) {
+app.post('/api/auth/register', authRateLimit, (req, res) => {
+  const { password } = req.body;
+  if (typeof req.body.name !== 'string' || typeof req.body.email !== 'string' || typeof password !== 'string' || !req.body.name.trim() || !req.body.email.trim() || !password) {
     return res.status(400).json({ error: 'Name, email, and password are required' });
+  }
+  const name = req.body.name.trim();
+  const email = req.body.email.trim().toLowerCase();
+  if (name.length > 100) return res.status(400).json({ error: 'Name is too long' });
+  if (!EMAIL_REGEX.test(email) || email.length > 254) return res.status(400).json({ error: 'Invalid email address' });
+  if (password.length < MIN_PASSWORD_LENGTH || password.length > 128) {
+    return res.status(400).json({ error: `Password must be between ${MIN_PASSWORD_LENGTH} and 128 characters` });
+  }
+  if (db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email)) {
+    return res.status(409).json({ error: 'An account with this email already exists' });
   }
 
   try {
@@ -212,19 +254,20 @@ app.post('/api/auth/register', (req, res) => {
     res.json({ success: true, token, user: { id: userId, name, email, role, is_contributor: 0 } });
   } catch (err: any) {
     console.error(`Registration failed for: ${email}`, err);
-    res.status(400).json({ error: err.message });
+    res.status(500).json({ error: 'Registration failed' });
   }
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', authRateLimit, (req, res) => {
   const { email, password } = req.body;
   
   if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
     return res.status(400).json({ error: 'Email and password are required' });
   }
 
-  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email) as any;
-  if (!user || !bcrypt.compareSync(password, user.password)) {
+  const user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email.trim().toLowerCase()) as any;
+  const passwordOk = bcrypt.compareSync(password, user?.password || DUMMY_PASSWORD_HASH);
+  if (!user || !passwordOk) {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
@@ -338,6 +381,12 @@ app.get('/api/progress', authenticate, (req: any, res) => {
 app.post('/api/progress', authenticate, (req: any, res) => {
   const { module_id, completed } = req.body;
   if(!validModule(module_id) || typeof completed!=='boolean')return res.status(400).json({error:'Invalid progress update'});
+  // Students cannot mark a module complete on their own: completion needs an approved project
+  // submission (admin approval also records completion directly). Un-marking stays allowed.
+  if (completed && req.user.role !== 'admin') {
+    const approved = db.prepare("SELECT 1 FROM submissions WHERE user_id = ? AND module_id = ? AND status = 'approved' LIMIT 1").get(req.user.id, module_id);
+    if (!approved) return res.status(403).json({ code: 'APPROVAL_REQUIRED', error: 'Modules are completed when your project submission is approved' });
+  }
   const now = completed ? new Date().toISOString() : null;
   db.prepare('INSERT INTO progress (user_id, module_id, completed, completed_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, module_id) DO UPDATE SET completed = ?, completed_at = ?')
     .run(req.user.id, module_id, completed ? 1 : 0, now, completed ? 1 : 0, now);

@@ -20,7 +20,8 @@
     "test:module-ai": "esbuild src/services/moduleAi.ts src/services/learningLifecycle.ts --bundle --platform=node --format=esm --outdir=.test-build --out-extension:.js=.mjs && node --test tests/module-ai.test.mjs tests/learning-lifecycle.test.mjs",
     "test:chat-lifecycle": "esbuild src/services/chatLifecycle.ts src/services/moduleAi.ts --bundle --platform=node --format=esm --outdir=.test-build --out-extension:.js=.mjs && node --test tests/chat-lifecycle.test.mjs tests/module-ai.test.mjs",
     "test:module-drafts": "esbuild src/services/moduleDrafts.ts src/services/authSession.ts src/services/learningLifecycle.ts --bundle --platform=node --format=esm --outdir=.test-build --out-extension:.js=.mjs && esbuild src/services/api.ts --bundle --platform=node --format=esm --outfile=.test-build/session-api.mjs && node --test tests/module-drafts.test.mjs tests/session-lifecycle.test.mjs tests/learning-lifecycle.test.mjs",
-    "test:dashboard-optional": "esbuild src/services/dashboardOptional.ts --bundle --platform=node --format=esm --outfile=.test-build/dashboardOptional.mjs && node --test tests/dashboard-optional.test.mjs"
+    "test:dashboard-optional": "esbuild src/services/dashboardOptional.ts --bundle --platform=node --format=esm --outfile=.test-build/dashboardOptional.mjs && node --test tests/dashboard-optional.test.mjs",
+    "set-admin": "tsx scripts/set-admin.ts"
   },
   "dependencies": {
     "@google/genai": "^1.29.0",
