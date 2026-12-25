@@ -44,7 +44,6 @@ export const KosovoDevOpsAvatar: React.FC<KosovoDevOpsAvatarProps> = ({
             </linearGradient>
           </defs>
 
-          {/* Non-white Kosovar skin tones & feature representation */}
           {/* Shoulders / Hoodie */}
           <path d="M20 90C20 72 32 64 50 64C68 64 80 72 80 90V100H20V90Z" fill="#047857" />
           <path d="M36 64L50 82L64 64H36Z" fill="#065f46" />
@@ -77,13 +76,6 @@ export const KosovoDevOpsAvatar: React.FC<KosovoDevOpsAvatarProps> = ({
           <circle cx="76" cy="24" r="10" fill="#10b981" />
           <path d="M72 24L75 27L81 21" stroke="#042f2e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-
-        {/* Accessible Image Fallback with explicit demographic alt text */}
-        <img
-          src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=300&auto=format&fit=crop"
-          alt={`${name} - Non-White Kosovo DevOps Lead Instructor`}
-          className="absolute inset-0 w-full h-full object-cover opacity-0 transition-opacity group-hover:opacity-10 pointer-events-none"
-        />
       </div>
 
       {/* Status ring dot */}

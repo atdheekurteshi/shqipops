@@ -170,7 +170,7 @@ export default function Dashboard() {
             <div className="w-16 h-16 bg-amber-500/20 rounded-full flex items-center justify-center mx-auto mb-6">
               <Heart className="w-8 h-8 text-amber-400 fill-amber-400 animate-pulse" />
             </div>
-            <h2 className="text-2xl font-bold text-white mb-2">You're Awesome!</h2>
+            <h2 className="text-2xl font-bold text-white mb-2">{t('dashboard.thanks')}</h2>
             <p className="text-zinc-300 mb-6">
               Thank you for your generous contribution. Your support keeps ShqipOps running and accessible to everyone.
               <br/><br/>
@@ -266,6 +266,7 @@ export default function Dashboard() {
           </div>
           <div className="space-y-3 flex-1">
             {rankingWarning&&<p role="status">{rankingWarning}</p>}
+            {!rankingWarning&&leaderboard.length===0&&<p className="text-sm text-zinc-500">{t('dashboard.leaderboard.empty')}</p>}
             {leaderboard.map((entry, idx) => (
               <div key={idx} className="flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950/40 border border-white/5 hover:border-emerald-500/20 transition-colors">
                 <div className={`w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-bold shrink-0 ${idx === 0 ? 'bg-amber-500 text-zinc-950' : idx === 1 ? 'bg-zinc-300 text-zinc-950' : idx === 2 ? 'bg-orange-600 text-white' : 'bg-zinc-800 text-zinc-400'}`}>
@@ -311,10 +312,13 @@ export default function Dashboard() {
                 <p className="text-zinc-500 text-sm">{t('dashboard.help_keep')}</p>
               </div>
             </div>
-            <button disabled={checkoutBusy||paymentChecking}
-            onClick={handleContribute} className="px-8 py-3 bg-white text-zinc-950 font-bold rounded-xl hover:bg-zinc-200 transition-all shadow-lg whitespace-nowrap">
-              {t('dashboard.learn_more')}
-            </button>
+            <div className="text-center">
+              <button disabled={checkoutBusy||paymentChecking}
+              onClick={handleContribute} className="px-8 py-3 bg-white text-zinc-950 font-bold rounded-xl hover:bg-zinc-200 transition-all shadow-lg whitespace-nowrap">
+                {t('dashboard.learn_more')}
+              </button>
+              <p className="mt-3 text-xs text-zinc-500"><Link to="/refunds" className="underline">{t('footer.refunds')}</Link></p>
+            </div>
           </div>
         )}
       </div>
@@ -375,7 +379,7 @@ export default function Dashboard() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-white">{t('dashboard.curriculum')}</h2>
-          <p className="text-xs text-zinc-400">Zgjidhni nivelin për të eksploruar njësitë mësimore</p>
+          <p className="text-xs text-zinc-400">{t('dashboard.choose_level')}</p>
         </div>
 
         {/* Level Selector */}
@@ -388,7 +392,7 @@ export default function Dashboard() {
                 : 'text-zinc-400 hover:text-white'
             }`}
           >
-            Të gjitha
+            {t('level.all')}
           </button>
           {[1, 2, 3, 4].map((lvl) => (
             <button
@@ -400,7 +404,7 @@ export default function Dashboard() {
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              Niveli {lvl}
+              {t('level.label')} {lvl}
             </button>
           ))}
         </div>
@@ -418,11 +422,11 @@ export default function Dashboard() {
                     {t(`level.${level}`)}
                   </h3>
                   <span className="text-xs font-mono text-zinc-500">
-                    {levelModules.filter((m) => progress[m.id]).length}/{levelModules.length} kryer
+                    {levelModules.filter((m) => progress[m.id]).length}/{levelModules.length} {t('dashboard.done')}
                   </span>
                 </div>
 
-                <div className="grid gap-3">
+                <div className="grid grid-cols-1 gap-3">
                   {levelModules.map((mod) => {
                     const i = CURRICULUM.findIndex((m) => m.id === mod.id);
                     const isCompleted = progress[mod.id];

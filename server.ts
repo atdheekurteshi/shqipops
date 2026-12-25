@@ -8,6 +8,10 @@ import cookieParser from 'cookie-parser';
 import Stripe from 'stripe';
 import crypto from 'crypto';
 import {validModule,validSubmission} from './server/learningInput';
+import { securityHeaders } from './server/securityHeaders';
+import { createMailer, passwordResetMail } from './server/mail';
+import { createPasswordResets, resetLink, validPassword } from './server/passwordReset';
+import { deleteAccount, exportAccount } from './server/accountData';
 import { createAiBudget, validAiInput } from './server/aiBudget';
 import { CONTRIBUTION_AMOUNT, CONTRIBUTION_CURRENCY, publicOrigin, checkoutUrl, matchesPayment } from './server/paymentPolicy';
 import { askDevOpsGuru, simulateTerminal, explainCommand, reviewSubmission, generateQuiz, generateRoadmap } from './src/services/geminiService';
@@ -19,6 +23,8 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
   throw new Error('JWT_SECRET must be configured with at least 32 characters');
 }
 
+// Vite's dev server injects inline scripts, so the policy applies to the built app only.
+if (process.env.NODE_ENV === 'production') app.use(securityHeaders);
 // Stripe must receive the original bytes before the JSON parser.
 app.use('/api/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json());
@@ -34,7 +40,7 @@ db.pragma('journal_mode = WAL');
 db.pragma('busy_timeout = 5000');
 
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-const MIN_PASSWORD_LENGTH = 8;
+const PASSWORD_RULE = 'Password must be between 8 and 128 characters';
 // Used so that a login for an unknown email takes as long as a wrong password.
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10);
 
@@ -154,6 +160,9 @@ try {
 try {
   db.exec("ALTER TABLE chat_history ADD COLUMN session_id TEXT");
 } catch (e) {}
+try {
+  db.exec("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0");
+} catch (e) {}
 // Stripe setup
 let stripeClient: Stripe | null = null;
 function getStripe() {
@@ -164,6 +173,16 @@ function getStripe() {
 }
 
 const aiBudget = createAiBudget(db);
+const passwordResets = createPasswordResets(db);
+const mailer = createMailer();
+
+const SESSION_COOKIE = { httpOnly: true, secure: true, sameSite: 'lax' } as const;
+// Sessions carry the account's token version. A password reset raises it, which ends every older session.
+function startSession(res: any, user: { id: number; email: string; name: string; token_version: number }) {
+  const token = jwt.sign({ id: user.id, email: user.email, name: user.name, v: user.token_version }, JWT_SECRET!, { expiresIn: '7d' });
+  res.cookie('token', token, { ...SESSION_COOKIE, maxAge: 7 * 24 * 60 * 60 * 1000 });
+  return token;
+}
 function reserveAi(req: any, res: any) {
   try {
     const result=aiBudget.reserve(req.user.id);
@@ -194,22 +213,22 @@ const authenticate = (req: any, res: any, next: any) => {
     const decoded = jwt.verify(token, secret) as any;
     
     if (!decoded || !decoded.id) {
-      console.error('Invalid token payload:', decoded);
+      console.error('Invalid token payload');
       return res.status(401).json({ error: 'Invalid token payload' });
     }
 
     // Get full user from DB to include role
-    const user = db.prepare('SELECT id, name, email, role, is_contributor FROM users WHERE id = ?').get(Number(decoded.id)) as any;
+    const user = db.prepare('SELECT id, name, email, role, is_contributor, token_version FROM users WHERE id = ?').get(Number(decoded.id)) as any;
     
     if (!user) {
-      console.error(`User with ID ${decoded.id} not found in DB`);
       return res.status(401).json({ error: 'User no longer exists' });
     }
+    if ((decoded.v ?? 0) !== user.token_version) return res.status(401).json({ error: 'Session has ended' });
     
     req.user = user;
     next();
   } catch (err) {
-    console.error('Authentication error details:', err);
+    // Expired and malformed tokens are routine and must not fill the log.
     res.status(401).json({ error: 'Invalid token' });
   }
 };
@@ -231,9 +250,7 @@ app.post('/api/auth/register', authRateLimit, (req, res) => {
   const email = req.body.email.trim().toLowerCase();
   if (name.length > 100) return res.status(400).json({ error: 'Name is too long' });
   if (!EMAIL_REGEX.test(email) || email.length > 254) return res.status(400).json({ error: 'Invalid email address' });
-  if (password.length < MIN_PASSWORD_LENGTH || password.length > 128) {
-    return res.status(400).json({ error: `Password must be between ${MIN_PASSWORD_LENGTH} and 128 characters` });
-  }
+  if (!validPassword(password)) return res.status(400).json({ error: PASSWORD_RULE });
   if (db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email)) {
     return res.status(409).json({ error: 'An account with this email already exists' });
   }
@@ -244,19 +261,12 @@ app.post('/api/auth/register', authRateLimit, (req, res) => {
     const stmt = db.prepare('INSERT INTO users (name, email, password, role, is_contributor) VALUES (?, ?, ?, ?, ?)');
     const info = stmt.run(name, email, hashedPassword, role, 0);
     
-    const secret = JWT_SECRET;
     const userId = Number(info.lastInsertRowid);
-    const token = jwt.sign({ id: userId, email, name }, secret, { expiresIn: '7d' });
-    res.cookie('token', token, { 
-      httpOnly: true, 
-      secure: true, 
-      sameSite: 'none',
-      maxAge: 7 * 24 * 60 * 60 * 1000 
-    });
-    console.log(`Registration successful for: ${email}, ID: ${userId}, role: ${role}`);
+    const token = startSession(res, { id: userId, email, name, token_version: 0 });
+    console.log(`Registered user ${userId}`);
     res.json({ success: true, token, user: { id: userId, name, email, role, is_contributor: 0 } });
   } catch (err: any) {
-    console.error(`Registration failed for: ${email}`, err);
+    console.error('Registration failed:', err?.code || 'unknown error');
     res.status(500).json({ error: 'Registration failed' });
   }
 });
@@ -274,24 +284,56 @@ app.post('/api/auth/login', authRateLimit, (req, res) => {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
-  const secret = JWT_SECRET;
-  const token = jwt.sign({ id: user.id, email: user.email, name: user.name }, secret, { expiresIn: '7d' });
-  
-  // Use secure: true only in production or if requested, but for AIS iframe we often need it.
-  // However, let's try lax and not-secure for local tests if needed, but here we stay with what works in iframes.
-  res.cookie('token', token, { 
-    httpOnly: true, 
-    secure: true, 
-    sameSite: 'none',
-    maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
-  });
-  
-  console.log(`Login successful for: ${email}, role: ${user.role}`);
+  const token = startSession(res, user);
+  console.log(`Login: user ${user.id}`);
   res.json({ success: true, token, user: { id: user.id, name: user.name, email: user.email, role: user.role, is_contributor: user.is_contributor } });
 });
 
 app.post('/api/auth/logout', (req, res) => {
-  res.clearCookie('token');
+  res.clearCookie('token', SESSION_COOKIE);
+  res.json({ success: true });
+});
+
+app.post('/api/auth/forgot-password', authRateLimit, (req, res) => {
+  const { email, language } = req.body;
+  if (typeof email !== 'string' || !EMAIL_REGEX.test(email.trim()) || email.length > 254) return res.status(400).json({ error: 'Invalid email address' });
+  const origin = publicOrigin(process.env.APP_ORIGIN);
+  if (!mailer || !origin) return res.status(503).json({ code: 'EMAIL_NOT_CONFIGURED', error: 'Password reset by email is not available yet' });
+  const user = db.prepare('SELECT id, email FROM users WHERE lower(email) = ?').get(email.trim().toLowerCase()) as any;
+  const token = user && passwordResets.issue(user.id);
+  // Answer without waiting, and in the same words either way, so nobody can find out which emails have an account.
+  if (token) {
+    mailer.send({ to: user.email, ...passwordResetMail(resetLink(origin, token), language) })
+      .catch((err: any) => console.error(`Password reset email failed for user ${user.id}:`, err?.code || 'unknown error'));
+  }
+  res.json({ success: true });
+});
+
+app.post('/api/auth/reset-password', authRateLimit, (req, res) => {
+  const { token, password } = req.body;
+  if (!validPassword(password)) return res.status(400).json({ error: PASSWORD_RULE });
+  if (!passwordResets.redeem(token, password)) return res.status(400).json({ code: 'RESET_LINK_INVALID', error: 'This reset link has expired or was already used' });
+  res.clearCookie('token', SESSION_COOKIE);
+  res.json({ success: true });
+});
+
+app.get('/api/account/export', authenticate, (req: any, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Disposition', 'attachment; filename="shqipops-data.json"');
+  res.json(exportAccount(db, req.user.id));
+});
+
+app.post('/api/account/delete', authRateLimit, authenticate, (req: any, res) => {
+  const stored = db.prepare('SELECT password FROM users WHERE id = ?').get(req.user.id) as any;
+  // 403, not 401: the session is fine, and the app signs people out on 401.
+  if (typeof req.body.password !== 'string' || !bcrypt.compareSync(req.body.password, stored.password)) {
+    return res.status(403).json({ code: 'WRONG_PASSWORD', error: 'The password is not correct' });
+  }
+  if (deleteAccount(db, req.user.id) === 'last_admin') {
+    return res.status(409).json({ code: 'LAST_ADMIN', error: 'This is the only admin account. Make someone else admin first.' });
+  }
+  console.log(`Deleted user ${req.user.id}`);
+  res.clearCookie('token', SESSION_COOKIE);
   res.json({ success: true });
 });
 
@@ -413,8 +455,8 @@ app.post('/api/contribute', authenticate, async (req: any, res) => {
           price_data: {
             currency: CONTRIBUTION_CURRENCY,
             product_data: {
-              name: 'ShqipOps PRO Membership',
-              description: 'Lifetime access to all DevOps modules and AI Tutor',
+              name: 'ShqipOps PRO supporter',
+              description: 'One-time contribution to keep ShqipOps free. Adds a PRO badge to your account; all lessons stay free for everyone.',
             },
             unit_amount: CONTRIBUTION_AMOUNT,
           },
@@ -447,14 +489,14 @@ app.get('/api/payments/:sessionId', authenticate, (req: any, res) => {
   res.json({status:receipt.status, contributor:req.user.is_contributor === 1});
 });
 
-// System Health Check (Regression Test Endpoint)
-app.get('/api/leaderboard', (req, res) => {
+// Names are personal data: only signed-in learners see them, and only for people who completed a module.
+app.get('/api/leaderboard', authenticate, (req, res) => {
   const leaderboard = db.prepare(`
     SELECT u.name, COUNT(p.module_id) as completed_count
     FROM users u
-    LEFT JOIN progress p ON u.id = p.user_id AND p.completed = 1
+    JOIN progress p ON u.id = p.user_id AND p.completed = 1
     GROUP BY u.id
-    ORDER BY completed_count DESC
+    ORDER BY completed_count DESC, MAX(p.completed_at) ASC
     LIMIT 5
   `).all();
   res.json({ leaderboard });
@@ -536,7 +578,7 @@ app.get('/api/chat/sessions/:moduleId', authenticate, (req: any, res) => {
     res.json({ sessions });
   } catch (err: any) {
     console.error('Failed to fetch sessions:', err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Chat could not be saved or loaded' });
   }
 });
 
@@ -552,7 +594,7 @@ app.post('/api/chat/sessions/:moduleId', authenticate, (req: any, res) => {
     res.json({ success: true, session: { id: sessionId, title: title || 'Bisedë e Re', created_at: new Date().toISOString() } });
   } catch (err: any) {
     console.error('Failed to create session:', err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Chat could not be saved or loaded' });
   }
 });
 
@@ -564,7 +606,7 @@ app.delete('/api/chat/sessions/:sessionId', authenticate, (req: any, res) => {
     res.json({ success: true });
   } catch (err: any) {
     console.error('Failed to delete session:', err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Chat could not be saved or loaded' });
   }
 });
 
@@ -592,7 +634,7 @@ app.get('/api/chat/:moduleId', authenticate, (req: any, res) => {
     res.json({ history });
   } catch (err: any) {
     console.error('Failed to fetch chat history:', err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Chat could not be saved or loaded' });
   }
 });
 
@@ -767,6 +809,7 @@ async function startServer() {
   } else {
     const distPath = path.join(process.cwd(), 'dist', 'client');
     app.use(express.static(distPath));
+    app.all('/api/*', (req, res) => { res.status(404).json({ error: 'Not found' }); });
     app.get('*', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
