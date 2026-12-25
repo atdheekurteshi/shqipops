@@ -5,11 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build --outDir dist/client && esbuild server.ts scripts/set-admin.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outbase=. --outdir=dist --out-extension:.js=.cjs",
+    "build": "vite build --outDir dist/client && esbuild server.ts scripts/set-admin.ts scripts/reset-link.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outbase=. --outdir=dist --out-extension:.js=.cjs",
     "start": "node dist/server.cjs",
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
+    "test": "npm run build && node tests/build-helpers.mjs && node --test tests/*.test.mjs",
+    "test:browser": "npm run build && playwright test",
     "test:security": "npm run build && node --test tests/security.test.mjs",
     "test:payments": "esbuild server.ts --bundle --platform=node --format=cjs --packages=external --alias:stripe=./tests/payment-stripe-stub.mjs --outfile=.test-build/payment-server.cjs && esbuild src/services/paymentStatus.ts --bundle --platform=node --format=esm --outfile=.test-build/paymentStatus.mjs && esbuild server/paymentPolicy.ts --bundle --platform=node --format=esm --outfile=.test-build/paymentPolicy.mjs && node --test tests/payment-receipts.test.mjs",
     "test:ai-budget": "esbuild server.ts --bundle --platform=node --format=cjs --packages=external --alias:@google/genai=./tests/ai-provider-stub.mjs --outfile=.test-build/ai-server.cjs && esbuild server/aiBudget.ts --bundle --platform=node --format=esm --outfile=.test-build/aiBudget.mjs && node --test tests/ai-budget.test.mjs",
@@ -21,7 +23,8 @@
     "test:chat-lifecycle": "esbuild src/services/chatLifecycle.ts src/services/moduleAi.ts --bundle --platform=node --format=esm --outdir=.test-build --out-extension:.js=.mjs && node --test tests/chat-lifecycle.test.mjs tests/module-ai.test.mjs",
     "test:module-drafts": "esbuild src/services/moduleDrafts.ts src/services/authSession.ts src/services/learningLifecycle.ts --bundle --platform=node --format=esm --outdir=.test-build --out-extension:.js=.mjs && esbuild src/services/api.ts --bundle --platform=node --format=esm --outfile=.test-build/session-api.mjs && node --test tests/module-drafts.test.mjs tests/session-lifecycle.test.mjs tests/learning-lifecycle.test.mjs",
     "test:dashboard-optional": "esbuild src/services/dashboardOptional.ts --bundle --platform=node --format=esm --outfile=.test-build/dashboardOptional.mjs && node --test tests/dashboard-optional.test.mjs",
-    "set-admin": "tsx scripts/set-admin.ts"
+    "set-admin": "tsx scripts/set-admin.ts",
+    "reset-link": "tsx scripts/reset-link.ts"
   },
   "dependencies": {
     "@google/genai": "^1.29.0",
@@ -34,9 +37,11 @@
     "cookie-parser": "^1.4.7",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
+    "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "nodemailer": "^11.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^10.1.0",
@@ -47,12 +52,15 @@
     "xterm-addon-fit": "^0.8.0"
   },
   "devDependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@playwright/test": "^1.62.1",
     "@types/bcryptjs": "^2.4.6",
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^4.17.21",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.14.0",
+    "@types/nodemailer": "^8.0.2",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.28.1",
     "tailwindcss": "^4.1.14",

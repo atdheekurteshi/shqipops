@@ -4,12 +4,14 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  test.use({viewport});
  test('failed completion does not claim success; reload and retry survives page reload',async({page})=>{
   let saved=false,fail=true;
+  // Completion is only offered once an instructor approved the module's submission.
+  const approved=['mod-1','mod-2'].map((module_id,index)=>({id:index+1,module_id,status:'approved',created_at:'2026-11-20'}));
   await page.addInitScript(()=>localStorage.setItem('shqipops_token','local-learning-fixture'));
   await page.route('https://**/*',r=>r.abort());
   await page.route('**/api/**',async route=>{
    const path=new URL(route.request().url()).pathname;
    if(path==='/api/auth/me')return route.fulfill({json:{user:{id:1,name:'Fixture',email:'fixture@example.invalid',role:'student',is_contributor:0}}});
-   if(path==='/api/submissions')return route.fulfill({json:{submissions:[]}});
+   if(path==='/api/submissions')return route.fulfill({json:{submissions:approved}});
    if(path.startsWith('/api/chat/sessions/'))return route.fulfill({json:{sessions:[]}});
    if(path==='/api/progress'){
     if(route.request().method()==='POST'){

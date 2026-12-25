@@ -1,6 +1,7 @@
-import { Terminal, Github, Twitter, Linkedin, Heart } from 'lucide-react';
+import { Terminal, Github, Linkedin, Heart } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
+import { INSTRUCTOR } from '../data/instructor';
 
 export default function Footer() {
   const { t } = useLanguage();
@@ -15,37 +16,36 @@ export default function Footer() {
               <span className="font-mono font-bold text-xl tracking-tight text-white transition-colors">ShqipOps</span>
             </Link>
             <p className="text-zinc-400 max-w-sm mb-8 leading-relaxed">
-              {t('footer.tagline') || 'The first professional DevOps bootcamp in Albanian, powered by AI and free for everyone. Master the clouds, from zero to hero.'}
+              {t('footer.tagline')}
             </p>
             <div className="flex items-center gap-4">
-              <a href="#" className="p-2 bg-zinc-900 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-all border border-white/5">
-                <Github className="w-5 h-5" />
-              </a>
-              <a href="#" className="p-2 bg-zinc-900 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-all border border-white/5">
-                <Twitter className="w-5 h-5" />
-              </a>
-              <a href="#" className="p-2 bg-zinc-900 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-all border border-white/5">
-                <Linkedin className="w-5 h-5" />
-              </a>
+              {[
+                { href: INSTRUCTOR.links.github, label: 'GitHub', Icon: Github },
+                { href: INSTRUCTOR.links.linkedin, label: 'LinkedIn', Icon: Linkedin },
+              ].map(({ href, label, Icon }) => (
+                <a key={label} href={href} aria-label={label} target="_blank" rel="noopener noreferrer" className="p-3 bg-zinc-900 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-all border border-white/5">
+                  <Icon className="w-5 h-5" />
+                </a>
+              ))}
             </div>
           </div>
 
           <div>
-            <h4 className="text-white font-bold mb-6 uppercase tracking-widest text-xs">{t('footer.platform') || 'Platform'}</h4>
+            <h4 className="text-white font-bold mb-6 uppercase tracking-widest text-xs">{t('footer.platform')}</h4>
             <ul className="space-y-4 text-zinc-400 text-sm">
-              <li><Link to="/#curriculum" className="hover:text-emerald-400 transition-colors">{t('footer.curriculum') || 'Curriculum'}</Link></li>
-              <li><Link to="/#pricing" className="hover:text-emerald-400 transition-colors">{t('footer.pricing') || 'Pricing'}</Link></li>
-              <li><Link to="/diagnostics" className="hover:text-emerald-400 transition-colors">{t('footer.system_health') || 'System Health'}</Link></li>
-              <li><Link to="/login" className="hover:text-emerald-400 transition-colors">{t('footer.login') || 'Student Login'}</Link></li>
+              <li><Link to="/#curriculum" className="hover:text-emerald-400 transition-colors">{t('footer.curriculum')}</Link></li>
+              <li><Link to="/#pricing" className="hover:text-emerald-400 transition-colors">{t('footer.pricing')}</Link></li>
+              <li><Link to="/login" className="hover:text-emerald-400 transition-colors">{t('footer.login')}</Link></li>
             </ul>
           </div>
 
           <div>
-            <h4 className="text-white font-bold mb-6 uppercase tracking-widest text-xs">{t('footer.legal') || 'Legal'}</h4>
+            <h4 className="text-white font-bold mb-6 uppercase tracking-widest text-xs">{t('footer.legal')}</h4>
             <ul className="space-y-4 text-zinc-400 text-sm">
-              <li><a href="#" className="hover:text-emerald-400 transition-colors">{t('footer.terms') || 'Terms of Service'}</a></li>
-              <li><a href="#" className="hover:text-emerald-400 transition-colors">{t('footer.privacy') || 'Privacy Policy'}</a></li>
-              <li><a href="#" className="hover:text-emerald-400 transition-colors">{t('footer.cookies') || 'Cookie Policy'}</a></li>
+              <li><Link to="/terms" className="hover:text-emerald-400 transition-colors">{t('footer.terms')}</Link></li>
+              <li><Link to="/privacy" className="hover:text-emerald-400 transition-colors">{t('footer.privacy')}</Link></li>
+              <li><Link to="/cookies" className="hover:text-emerald-400 transition-colors">{t('footer.cookies')}</Link></li>
+              <li><Link to="/refunds" className="hover:text-emerald-400 transition-colors">{t('footer.refunds')}</Link></li>
             </ul>
           </div>
         </div>

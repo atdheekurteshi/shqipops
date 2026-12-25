@@ -14,7 +14,7 @@ export function createApiFetch(storage:TokenStorage,transport:typeof fetch,origi
    storage.removeItem(TOKEN_KEY);onInvalidated();
   }
   // Login/registration token persistence belongs to AuthProvider.loginToken.
-  if(!response.ok&&local&&(url.pathname==='/api/chat'||url.pathname==='/api/terminal'||url.pathname.startsWith('/api/ai/'))){
+  if(!response.ok&&local&&(url.pathname==='/api/terminal'||url.pathname.startsWith('/api/ai/'))){
    const data=await response.clone().json().catch(()=>({}));throw Error(typeof data.error==='string'?data.error:'AI request could not be completed.');
   }
   return response;

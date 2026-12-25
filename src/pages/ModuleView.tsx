@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useState, useRef, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { CURRICULUM } from '../constants';
 import { LESSONS } from '../data/lessons';
@@ -26,7 +26,6 @@ function ModuleContent() {
   const draftLease=useMemo(()=>draftVault?.open(id!)??null,[draftVault,id]);
   const [draftCandidate,setDraftCandidate]=useState(()=>draftLease?.read()??null);
   const currentDraftCandidate=useRef(draftCandidate);
-  currentDraftCandidate.current=draftCandidate;
   const [draftWarning,setDraftWarning]=useState<string|null>(null);
   const [module, setModule] = useState<any>(null);
   const [learningReady,setLearningReady]=useState(false);
@@ -99,7 +98,6 @@ function ModuleContent() {
 
   const renderedProgressButton = {};
   const currentProgressButton = useRef<object | null>(null);
-  currentProgressButton.current = renderedProgressButton;
   // Completion needs an approved project submission; the server enforces the same rule.
   const needsApproval = !completed && submissionStatus?.status !== 'approved';
   const progressDisabled = !!draftCandidate || !learningReady || learningLoading || progressSaving || isSubmittingSub;
@@ -125,13 +123,10 @@ function ModuleContent() {
 
   const auditContext=useRef(''),quizContext=useRef(''),submissionContext=useRef('');
   const revisionView=useRef<object|null>(null),renderedRevisionView={};
-  revisionView.current=renderedRevisionView;
   const currentSubmission=useRef(submissionStatus);
-  currentSubmission.current=submissionStatus;
   type DraftInput='github'|'explanation'|'question';
   const inputOwners=useRef<Record<DraftInput,object|null>>({github:null,explanation:null,question:null});
   const renderedInputs={github:{},explanation:{},question:{}};
-  inputOwners.current={...renderedInputs};
   const changeDraftInput=(field:DraftInput,value:string)=>{
     if(!canWriteDraft()||inputOwners.current[field]!==renderedInputs[field])return;
     if(field==='question'?(isTyping||!chatReady):(isSubmittingSub||progressSaving))return;
@@ -139,10 +134,8 @@ function ModuleContent() {
     if(field==='github')setGithubUrl(value);else if(field==='explanation')setExplanation(value);else setInput(value);
   };
   const renderedSubmissionContext=JSON.stringify([githubUrl,explanation,terminalOutput]);
-  submissionContext.current=renderedSubmissionContext;
-  auditContext.current=JSON.stringify([id,lang,githubUrl,explanation,terminalOutput]);
-  quizContext.current=JSON.stringify([id,lang,activeLesson?.title[lang]]);
-  const renderedAuditContext=auditContext.current,renderedQuizContext=quizContext.current;
+  const renderedAuditContext=JSON.stringify([id,lang,githubUrl,explanation,terminalOutput]);
+  const renderedQuizContext=JSON.stringify([id,lang,activeLesson?.title[lang]]);
   const auditTool=useMemo(()=>createModuleAiSlot(apiFetch,()=>auditContext.current,reviewReceipt,{busy:setIsAuditing,error:setAuditError,result:setAiAuditResult},'AI pre-review was not confirmed. Your draft is kept. Retry explicitly; this is not instructor approval.'),[id]);
   const quizTool=useMemo(()=>createModuleAiSlot(apiFetch,()=>quizContext.current,quizReceipt,{busy:setIsQuizLoading,error:setQuizError,result:setQuizQuestions},'Quiz could not be loaded. Retry explicitly or close the quiz.'),[id]);
   useEffect(()=>{auditTool.cancel();setIsAuditing(false);setAiAuditResult(null);setAuditError(null);return ()=>auditTool.cancel();},[auditTool,explanation,githubUrl,terminalOutput,lang]);
@@ -154,7 +147,19 @@ function ModuleContent() {
   };
   const renderedQuizView=useMemo(()=>({open:showQuizModal,loading:isQuizLoading,questions:quizQuestions,answers:selectedAnswers,submitted:quizSubmitted,error:quizError,context:renderedQuizContext}),[showQuizModal,isQuizLoading,quizQuestions,selectedAnswers,quizSubmitted,quizError,renderedQuizContext]);
   const currentQuizView=useRef<typeof renderedQuizView|null>(renderedQuizView);
-  currentQuizView.current=renderedQuizView;
+  // Handlers act only when they belong to the view on screen. Record that view on commit, not during
+  // render: React can render and discard, which would leave every handler on screen looking stale.
+  useLayoutEffect(()=>{
+    currentDraftCandidate.current=draftCandidate;
+    currentProgressButton.current=renderedProgressButton;
+    revisionView.current=renderedRevisionView;
+    currentSubmission.current=submissionStatus;
+    inputOwners.current={...renderedInputs};
+    submissionContext.current=renderedSubmissionContext;
+    auditContext.current=renderedAuditContext;
+    quizContext.current=renderedQuizContext;
+    currentQuizView.current=renderedQuizView;
+  });
   const ownsQuizContext=()=>canWriteDraft()&&currentQuizView.current===renderedQuizView&&quizContext.current===renderedQuizView.context;
   const ownsQuizView=()=>renderedQuizView.open&&ownsQuizContext();
   const requestQuiz=()=>quizTool.run('/api/ai/quiz',{moduleTitle:module ? module.title[lang] : id,topic:activeLesson ? activeLesson.title[lang] : id,language:lang});
@@ -228,7 +233,9 @@ function ModuleContent() {
   }, [id, navigate, learning, chat]);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    // Scroll the conversation only; scrollIntoView would drag the whole page down to the chat.
+    const conversation = chatEndRef.current?.parentElement;
+    conversation?.scrollTo({ top: conversation.scrollHeight, behavior: 'smooth' });
   }, [messages]);
 
   const triggerReward = () => {
@@ -283,7 +290,7 @@ function ModuleContent() {
   if (!module) return null;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8 h-[calc(100vh-4rem)] flex flex-col md:flex-row gap-6 relative">
+    <div className="max-w-7xl mx-auto px-4 pt-8 pb-12 flex flex-col gap-4 relative">
       <section aria-label="Module draft recovery" className="border border-zinc-700 rounded-xl p-3">
         <p className="text-sm">Draft recovery lasts only in this page session. Account verification changes, logout, reload or closing the page clear drafts. Review restored work before submitting.</p>
         {draftCandidate&&<><p role="status">A draft from your previous visit to this module is available.</p><button type="button" onClick={restoreDraft} className="underline px-3 py-3">Restore module draft</button><button type="button" onClick={discardDraft} className="underline px-3 py-3">Discard previous module draft</button></>}
@@ -326,8 +333,9 @@ function ModuleContent() {
         </div>
       )}
 
+      <div className="flex flex-col lg:flex-row lg:items-start gap-6">
       {/* Content Area */}
-      <div className="flex-1 flex flex-col overflow-y-auto pr-2 custom-scrollbar">
+      <div className="flex-1 min-w-0 flex flex-col">
         <Link to="/dashboard" className="inline-flex items-center gap-2 text-sm text-zinc-400 hover:text-white mb-6 w-fit group">
           <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" /> {t('module.back')}
         </Link>
@@ -604,10 +612,10 @@ function ModuleContent() {
       </div>
 
       {/* AI Tutor & Chat History Container */}
-      <div className={`w-full ${showHistory ? 'md:w-[680px]' : 'md:w-[400px]'} flex flex-col md:flex-row glass-panel rounded-3xl overflow-hidden h-full shrink-0 relative transition-all duration-300`}>
+      <div className={`w-full ${showHistory ? 'lg:w-[560px]' : 'lg:w-[380px]'} h-[80vh] lg:h-[calc(100vh-8rem)] lg:sticky lg:top-24 flex flex-col md:flex-row glass-panel rounded-3xl overflow-hidden shrink-0 relative transition-all duration-300`}>
         {/* History Sidebar Panel */}
         {showHistory && (
-          <div className="w-full md:w-[280px] bg-zinc-950/80 border-b md:border-b-0 md:border-r border-white/10 flex flex-col h-[200px] md:h-full relative z-10 select-none">
+          <div className="w-full md:w-[220px] bg-zinc-950/80 border-b md:border-b-0 md:border-r border-white/10 flex flex-col h-[200px] md:h-full relative z-10 select-none">
             {/* Sidebar Header */}
             <div className="p-4 border-b border-white/10 flex items-center justify-between bg-zinc-950/40">
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-400 font-mono">
@@ -740,6 +748,8 @@ function ModuleContent() {
             </form>
           </div>
         </div>
+      </div>
+
       </div>
 
       {/* AI Quiz Modal */}

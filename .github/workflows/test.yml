@@ -1,0 +1,53 @@
+name: Test
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The runner already has the system libraries; installing them again took 11 minutes on a slow mirror.
+      - run: npx playwright install --only-shell chromium
+      - run: npm run test:browser
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-test-results
+          path: test-results
+          retention-days: 7
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t shqipops .
+      - name: The container starts and answers
+        run: |
+          docker run -d --name app -p 3000:3000 -e JWT_SECRET="$(openssl rand -hex 32)" shqipops
+          for i in $(seq 30); do curl -fsS http://127.0.0.1:3000/healthz && exit 0; sleep 1; done
+          docker logs app; exit 1

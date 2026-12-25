@@ -81,7 +81,7 @@ export default function Home() {
             }`}
           >
             <Layers className="w-4 h-4" />
-            <span>Të gjitha (All)</span>
+            <span>{t('level.all')}</span>
           </button>
           {[1, 2, 3, 4].map((lvl) => (
             <button
@@ -93,7 +93,7 @@ export default function Home() {
                   : 'text-zinc-400 hover:text-white hover:bg-white/5'
               }`}
             >
-              Niveli {lvl}
+              {t('level.label')} {lvl}
             </button>
           ))}
         </div>
@@ -117,7 +117,7 @@ export default function Home() {
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 uppercase">
-                      Niveli {mod.level}
+                      {t('level.label')} {mod.level}
                     </span>
                     <span className="text-[10px] font-mono text-zinc-400 px-2 py-0.5 bg-zinc-800/60 rounded border border-white/5">
                       {mod.duration}
@@ -186,36 +186,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Testimonials Section */}
-      <section className="w-full max-w-7xl mx-auto px-4 py-12 md:py-16 border-t border-white/5">
-        <div className="text-center mb-16">
-          <h2 className="text-4xl font-bold mb-4 tracking-tight">{t('home.testimonials.title')}</h2>
-          <p className="text-zinc-400">{t('home.testimonials.subtitle')}</p>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="glass-panel p-8 rounded-3xl relative overflow-hidden group">
-              <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-emerald-500/50 to-cyan-500/50 opacity-0 group-hover:opacity-100 transition-opacity" />
-              <div className="flex items-center gap-3 mb-6">
-                <KosovoDevOpsAvatar 
-                  size="sm" 
-                  name={t(`home.testimonials.${i}.name`)} 
-                  role="Non-White Kosovo DevOps Learner"
-                />
-                <div>
-                  <p className="text-white font-bold text-sm">{t(`home.testimonials.${i}.name`)}</p>
-                  <p className="text-emerald-400 text-[10px] font-mono tracking-widest uppercase">Kosovo Engineering Alumni</p>
-                </div>
-              </div>
-              <p className="text-zinc-300 mb-4 italic text-sm">"{t(`home.testimonials.${i}.text`)}"</p>
-              <div>
-                <p className="text-zinc-500 text-xs font-mono tracking-widest uppercase">{t(`home.testimonials.${i}.role`)}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
       {/* Pricing Section */}
       <section id="pricing" className="w-full max-w-7xl mx-auto px-4 py-12 md:py-16 border-t border-white/5">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-20 items-center">
@@ -253,14 +223,13 @@ export default function Home() {
               <div className="space-y-12">
                 <div className="flex justify-between items-end border-b border-white/5 pb-8">
                   <div className="text-left">
-                    <p className="text-xs font-mono text-zinc-500 mb-2 tracking-widest">{t('home.pricing.value_label')}</p>
-                    <p className="text-4xl font-bold text-zinc-400 line-through decoration-emerald-500/50">{t('home.pricing.value_amount')}</p>
+                    <p className="text-xs font-mono text-zinc-500 mb-2 tracking-widest">{t('home.pricing.support_label')}</p>
+                    <p className="text-4xl font-bold text-zinc-400">$19</p>
                   </div>
                   <div className="text-right">
                     <p className="text-xs font-mono text-emerald-400 mb-2 tracking-widest">{t('home.pricing.your_price')}</p>
                     <div className="flex items-baseline gap-1">
                       <span className="text-6xl font-bold text-white">{t('home.pricing.your_amount')}</span>
-                      <span className="text-zinc-500 font-mono text-sm">{t('home.pricing.forever')}</span>
                     </div>
                   </div>
                 </div>
@@ -268,17 +237,10 @@ export default function Home() {
                 <div className="space-y-6 text-left">
                   <p className="text-xs font-mono text-zinc-500 tracking-widest uppercase">{t('home.pricing.membership_includes')}</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {[
-                      'Full Bootcamp Access',
-                      'AI Tutor Integration',
-                      'Personalized Roadmap',
-                      'Community Support',
-                      'Job Placement Guide',
-                      'Certification'
-                    ].map((item, i) => (
+                    {[1, 2, 3, 4].map((i) => (
                       <div key={i} className="flex items-center gap-3 text-sm text-zinc-400">
                         <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                        {item}
+                        {t(`home.pricing.include${i}`)}
                       </div>
                     ))}
                   </div>

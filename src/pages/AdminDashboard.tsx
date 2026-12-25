@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { CheckCircle2, XCircle, Clock, Github, ExternalLink, Loader2, Search, Sparkles } from 'lucide-react';
 import { apiFetch } from '../services/api';
 
@@ -15,7 +15,9 @@ export default function AdminDashboard() {
   const [isReviewSaving,setIsReviewSaving]=useState(false);
   const aiAttempt=useRef<AbortController|null>(null);
   const cancelAiDraft=()=>{aiAttempt.current?.abort();aiAttempt.current=null;if(alive.current)setIsAutoGrading(null);};
-  const renderedReview={};reviewView.current=renderedReview;
+  const renderedReview={};
+  // Recorded on commit, not during render: a discarded render must not make the visible buttons and note field stale.
+  useLayoutEffect(()=>{reviewView.current=renderedReview;});
   const ownsReviewView=()=>alive.current&&reviewView.current===renderedReview;
   useEffect(() => {
     alive.current=true;void fetchSubmissions();
@@ -110,7 +112,7 @@ export default function AdminDashboard() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-8">
         <div>
           <h1 className="text-3xl font-bold text-white mb-2">Instructor Dashboard</h1>
-          <p className="text-zinc-400 text-sm">Reviewing as <span className="text-emerald-400 font-bold">Atdhe Kurteshi</span></p>
+          <p className="text-zinc-400 text-sm">Reviewing as <span className="text-emerald-400 font-bold">Atdhe Kurteshi</span> · <a href="/diagnostics" className="underline">System status</a></p>
         </div>
         
         <div className="relative w-full md:w-80">

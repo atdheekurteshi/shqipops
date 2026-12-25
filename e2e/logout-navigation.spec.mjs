@@ -18,7 +18,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       await page.route('**/api/**', async route => {
         const path = new URL(route.request().url()).pathname;
         if (path === '/api/auth/me') return route.fulfill({ json: { user: first } });
-        if (path === '/api/auth/login') return route.fulfill({ json: { token: 'second-fixture-token', user: second } });
+        if (path === '/api/auth/login') return route.fulfill({ json: { success: true, token: 'second-fixture-token', user: second } });
         if (path === '/api/auth/logout') {
           expect(route.request().headers().authorization).toBe('Bearer first-fixture-token');
           markEntered();

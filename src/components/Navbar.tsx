@@ -55,10 +55,10 @@ export default function Navbar() {
                 </Link>
               )}
               
-              <div className="flex items-center gap-2">
+              <Link to="/account" title={t('nav.account')} className="flex items-center gap-2">
                 <KosovoDevOpsAvatar size="sm" name={user.name} role="Kosovo DevOps Engineer" />
                 <span className="text-xs font-mono text-zinc-400 hidden lg:inline-block truncate max-w-[100px]">{user.name}</span>
-              </div>
+              </Link>
 
               <button
                 onClick={handleLogout}
