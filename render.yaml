@@ -1,0 +1,43 @@
+# Render Blueprint (https://render.com/docs/blueprint-spec). See DEPLOY.md.
+services:
+  - type: web
+    name: shqipops
+    runtime: docker
+    region: frankfurt
+    plan: 0.5c-512mb
+    healthCheckPath: /healthz
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      # Requests reach the app through three proxies on Render. With a lower number, every
+      # visitor looks like the same IP and shares one login rate limit.
+      - key: TRUST_PROXY
+        value: "3"
+      - key: APP_ORIGIN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: AI_ENABLED
+        sync: false
+      - key: AI_DAILY_USER_LIMIT
+        sync: false
+      - key: AI_DAILY_GLOBAL_LIMIT
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: BACKUP_BUCKET
+        sync: false
+      - key: BACKUP_ENDPOINT
+        sync: false
+      - key: BACKUP_REGION
+        value: auto
+      - key: BACKUP_ACCESS_KEY_ID
+        sync: false
+      - key: BACKUP_SECRET_ACCESS_KEY
+        sync: false
