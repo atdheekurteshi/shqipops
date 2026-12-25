@@ -1,6 +1,5 @@
 import express from 'express';
 import path from 'path';
-import fs from 'fs';
 import Database from 'better-sqlite3';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -10,6 +9,8 @@ import crypto from 'crypto';
 import {validModule,validSubmission} from './server/learningInput';
 import { createAiBudget, validAiInput } from './server/aiBudget';
 import { CONTRIBUTION_AMOUNT, CONTRIBUTION_CURRENCY, publicOrigin, checkoutUrl, matchesPayment } from './server/paymentPolicy';
+import { CURRICULUM } from './src/constants';
+import { LESSONS } from './src/data/lessons';
 import { askDevOpsGuru, simulateTerminal, explainCommand, reviewSubmission, generateQuiz, generateRoadmap } from './src/services/geminiService';
 
 const app = express();
@@ -488,19 +489,11 @@ app.get('/api/health', async (req, res) => {
     checks.database = false;
   }
 
-  // Simple Content Audit
-  try {
-    const lessonsFile = path.join(process.cwd(), 'src/data/lessons.ts');
-    if (fs.existsSync(lessonsFile)) {
-      const content = fs.readFileSync(lessonsFile, 'utf8');
-      // Check for presence of both sq and en keys in objects
-      const enCount = (content.match(/en:/g) || []).length;
-      const sqCount = (content.match(/sq:/g) || []).length;
-      checks.contentAudit = enCount > 0 && enCount === sqCount;
-    }
-  } catch (e) {
-    checks.contentAudit = false;
-  }
+  // Content audit: every curriculum lesson exists, with text in both languages.
+  checks.contentAudit = CURRICULUM.every(module => module.lessons.en.every((_, i) => {
+    const lesson = LESSONS[`${module.id}-lesson-${i + 1}`];
+    return !!lesson && [lesson.content, lesson.instructions].every(text => text.en.trim() && text.sq.trim());
+  }));
 
   const allOk = checks.database && checks.contentAudit;
   res.status(allOk ? 200 : 500).json(checks);
