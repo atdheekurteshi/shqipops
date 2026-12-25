@@ -31,8 +31,15 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      # The runner already has the system libraries; installing them again took 11 minutes on a slow mirror.
+      - run: npx playwright install --only-shell chromium
       - run: npm run test:browser
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-test-results
+          path: test-results
+          retention-days: 7
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 15
