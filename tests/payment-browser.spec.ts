@@ -16,10 +16,10 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
    });
    const base=process.env.SHQIPOPS_UI_URL || 'http://127.0.0.1:4173';
    await page.goto(base+'/dashboard?payment=success');
-   await expect(page.getByRole('alert')).toContainText('could not be verified');
+   await expect(page.getByRole('alert').filter({hasNotText:'AI usage'})).toContainText('could not be verified');
    await expect(page.getByText('You have officially unlocked',{exact:false})).toHaveCount(0);
    await page.goto(base+'/dashboard?payment=success&session_id=cs_fixture');
-   await expect(page.getByRole('alert')).toContainText('awaiting confirmation');
+   await expect(page.getByRole('alert').filter({hasNotText:'AI usage'})).toContainText('awaiting confirmation');
    await expect(page.getByText('You have officially unlocked',{exact:false})).toHaveCount(0);
    paid=true;await page.getByRole('button',{name:'Check payment again',exact:true}).click();
    await expect(page.getByText('You have officially unlocked',{exact:false})).toBeVisible();
@@ -40,12 +40,12 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
     return route.fulfill({status:503,json:{error:'Disabled in fixture'}});
    });
    const base=process.env.SHQIPOPS_UI_URL || 'http://127.0.0.1:4173';await page.goto(base+'/dashboard');
-   const checkout=page.getByRole('button',{name:/Unlock PRO Membership|Zhblloko Anëtarësimin PRO/});
+   const checkout=page.getByRole('button',{name:/^(Support ShqipOps|Mbështet ShqipOps)$/});
    await checkout.click();await expect.poll(()=>checkouts).toBe(1);await expect(checkout).toBeDisabled();
    await page.getByRole('button',{name:'Stop waiting for payment response',exact:true}).click();
-   await expect(page.getByRole('alert')).toContainText('does not cancel a checkout or payment');release();
+   await expect(page.getByRole('alert').filter({hasNotText:'AI usage'})).toContainText('does not cancel a checkout or payment');release();
    await expect(checkout).toBeEnabled();await checkout.click();await expect.poll(()=>checkouts).toBe(2);
-   await expect(page.getByRole('alert')).toContainText('No payment success is confirmed');
+   await expect(page.getByRole('alert').filter({hasNotText:'AI usage'})).toContainText('No payment success is confirmed');
    await expect(checkout).toBeEnabled();expect(external).toBe(0);
    await expect(page.getByText('You have officially unlocked',{exact:false})).toHaveCount(0);
   });
