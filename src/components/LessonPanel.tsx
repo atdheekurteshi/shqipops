@@ -25,7 +25,7 @@ const MARKDOWN: Components = {
 
 function Markdown({ children }: { children: string }) {
   return (
-    <div className="text-sm leading-relaxed text-zinc-300">
+    <div className="text-base sm:text-sm leading-relaxed text-zinc-300">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN}>{children}</ReactMarkdown>
     </div>
   );
@@ -67,7 +67,7 @@ export default function LessonPanel({ lessons, active, onSelect, lang }: LessonP
 
   return (
     <>
-      <ol className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <ol className="mb-4 sm:mb-6 grid grid-cols-1 gap-2 sm:gap-3 sm:grid-cols-2">
         {lessons.map((lesson, i) => {
           const current = lesson === active;
           return (
@@ -76,7 +76,7 @@ export default function LessonPanel({ lessons, active, onSelect, lang }: LessonP
                 type="button"
                 aria-current={current ? 'step' : undefined}
                 onClick={() => select(lesson)}
-                className={`flex h-full min-h-12 w-full cursor-pointer items-center gap-4 rounded-xl border p-4 text-left text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-emerald-400 ${current ? 'border-emerald-500/40 bg-emerald-500/10 text-white' : 'border-white/5 bg-zinc-950/50 text-zinc-300 hover:border-emerald-500/30 hover:bg-zinc-900 hover:text-white'}`}
+                className={`flex h-full min-h-12 w-full cursor-pointer items-center gap-3 sm:gap-4 rounded-xl border p-2.5 sm:p-4 text-left text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-emerald-400 ${current ? 'border-emerald-500/40 bg-emerald-500/10 text-white' : 'border-white/5 bg-zinc-950/50 text-zinc-300 hover:border-emerald-500/30 hover:bg-zinc-900 hover:text-white'}`}
               >
                 <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-mono text-xs ${current ? 'border-emerald-500/30 bg-emerald-500/20 text-emerald-400' : 'border-white/5 bg-zinc-800 text-zinc-400'}`}>
                   {String(i + 1).padStart(2, '0')}
@@ -88,13 +88,13 @@ export default function LessonPanel({ lessons, active, onSelect, lang }: LessonP
         })}
       </ol>
 
-      <article ref={article} tabIndex={-1} aria-labelledby="lesson-title" className="min-w-0 scroll-mt-24 rounded-2xl border border-emerald-500/10 bg-zinc-900/50 p-6 outline-none">
+      <article ref={article} tabIndex={-1} aria-labelledby="lesson-title" className="min-w-0 scroll-mt-32 rounded-2xl border border-emerald-500/10 bg-zinc-900/50 p-4 sm:p-6 outline-none">
         <h4 id="lesson-title" className="text-xl font-bold tracking-tight text-emerald-400">{active.title[lang]}</h4>
         <Markdown>{active.content[lang]}</Markdown>
 
         <div className="mt-6 border-t border-white/10 pt-6">
           <Label>{labels.goal}</Label>
-          <p className="text-sm leading-relaxed text-zinc-300">{active.labGoal[lang]}</p>
+          <p className="text-base sm:text-sm leading-relaxed text-zinc-300">{active.labGoal[lang]}</p>
           <div className="mt-5">
             <Label>{labels.steps}</Label>
             <Markdown>{active.instructions[lang]}</Markdown>
@@ -110,7 +110,7 @@ export default function LessonPanel({ lessons, active, onSelect, lang }: LessonP
             <Label>{labels.checklist}</Label>
             <ul className="mt-2 space-y-2">
               {active.validationChecklist[lang].map(item => (
-                <li key={item} className="flex items-start gap-2 text-sm text-zinc-300">
+                <li key={item} className="flex items-start gap-2 text-[15px] sm:text-sm text-zinc-300">
                   <CheckCircle2 aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" /> {item}
                 </li>
               ))}
@@ -120,7 +120,7 @@ export default function LessonPanel({ lessons, active, onSelect, lang }: LessonP
             <Label>{labels.errors}</Label>
             <ul className="mt-2 space-y-2">
               {active.commonErrors[lang].map(error => (
-                <li key={error} className="flex items-start gap-2 text-sm text-rose-200">
+                <li key={error} className="flex items-start gap-2 text-[15px] sm:text-sm text-rose-200">
                   <AlertCircle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
                   <span><ReactMarkdown components={{ ...MARKDOWN, p: ({ children }) => <>{children}</> }}>{error}</ReactMarkdown></span>
                 </li>

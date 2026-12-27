@@ -7,9 +7,9 @@ export const primaryButtonClass = 'w-full min-h-[48px] py-3.5 px-6 font-bold rou
 
 export function AuthCard({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
-    <div className="min-h-[calc(100vh-8rem)] flex items-center justify-center px-4 py-8">
-      <div className="w-full max-w-md backdrop-blur-2xl bg-zinc-900/70 border border-white/10 rounded-3xl p-8 sm:p-10 shadow-2xl">
-        <div className="w-16 h-16 mx-auto mb-6 bg-gradient-to-br from-emerald-500/20 to-cyan-500/20 rounded-2xl flex items-center justify-center border border-emerald-500/30">
+    <div className="min-h-[calc(100vh-8rem)] flex items-center justify-center px-4 py-6 sm:py-8">
+      <div className="w-full max-w-md backdrop-blur-2xl bg-zinc-900/70 border border-white/10 rounded-3xl p-5 sm:p-10 shadow-2xl">
+        <div className="w-14 h-14 sm:w-16 sm:h-16 mx-auto mb-4 sm:mb-6 bg-gradient-to-br from-emerald-500/20 to-cyan-500/20 rounded-2xl flex items-center justify-center border border-emerald-500/30">
           <Terminal className="w-8 h-8 text-emerald-400" />
         </div>
         <h1 className="text-3xl font-bold text-white tracking-tight mb-2 text-center">{title}</h1>

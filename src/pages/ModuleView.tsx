@@ -27,6 +27,7 @@ function ModuleContent() {
   const draftLease=useMemo(()=>draftVault?.open(id!)??null,[draftVault,id]);
   const [draftCandidate,setDraftCandidate]=useState(()=>draftLease?.read()??null);
   const currentDraftCandidate=useRef(draftCandidate);
+  const [outputCopied,setOutputCopied]=useState(false);
   const [draftWarning,setDraftWarning]=useState<string|null>(null);
   const [module, setModule] = useState<any>(null);
   const [learningReady,setLearningReady]=useState(false);
@@ -288,24 +289,26 @@ function ModuleContent() {
     await learning.submit({...body,request_id:submissionAttempt.current.id});
   };
 
+  const goTo = (section: string) => document.getElementById(section)?.scrollIntoView({ block: 'start' });
+
   if (!module) return null;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 pt-8 pb-12 flex flex-col gap-4 relative">
-      <section aria-label="Module draft recovery" className="border border-zinc-700 rounded-xl p-3">
-        <p className="text-sm">Draft recovery lasts only in this page session. Account verification changes, logout, reload or closing the page clear drafts. Review restored work before submitting.</p>
-        {draftCandidate&&<><p role="status">A draft from your previous visit to this module is available.</p><button type="button" onClick={restoreDraft} className="underline px-3 py-3">Restore module draft</button><button type="button" onClick={discardDraft} className="underline px-3 py-3">Discard previous module draft</button></>}
+    <div className="max-w-7xl mx-auto px-4 pt-3 sm:pt-8 pb-8 sm:pb-12 flex flex-col gap-4 relative">
+      {(draftCandidate||draftWarning)&&<section aria-label="Module draft recovery" className="border border-amber-400/50 rounded-xl p-4 text-sm">
+        {draftCandidate&&<><p role="status">{lang==='sq'?'Ka një draft nga vizita juaj e mëparshme në këtë modul.':'A draft from your previous visit to this module is available.'}</p><button type="button" onClick={restoreDraft} className="underline min-h-11 pr-6">{lang==='sq'?'Rikthe draftin':'Restore module draft'}</button><button type="button" onClick={discardDraft} className="underline min-h-11">{lang==='sq'?'Fshi draftin e mëparshëm':'Discard previous module draft'}</button></>}
         {draftWarning&&<p role="alert">{draftWarning}</p>}
-      </section>
-      {!learningReady && <div role={learningError ? "alert" : "status"} className="border border-amber-400 p-3 rounded-xl"><p>{learningError || 'Loading saved learning...'}</p><button onClick={reloadLearning} disabled={learningLoading || progressSaving || isSubmittingSub} className="underline">Reload saved learning</button></div>}
-      {(progressSaving || isSubmittingSub) && <p role="status">{progressSaving ? "Saving progress..." : "Submitting lab..."} Wait for confirmation before leaving this module.</p>}
-      {aiError && <p role="alert" className="border border-amber-500 p-3 rounded-xl">{aiError}</p>}
-      <div><button type="button" onClick={reloadChat} disabled={isTyping} className="underline px-3 py-3">Reload saved chat</button>{isTyping&&<><p role="status">Waiting for chat confirmation...</p><button type="button" onClick={cancelChat} className="underline px-3 py-3">Cancel chat request</button></>}</div>
-      
+      </section>}
+      {/* Stays in view, because saving starts far down the page. */}
+      {(!learningReady||progressSaving||isSubmittingSub)&&<div className="sticky top-[calc(7.5rem+env(safe-area-inset-top))] sm:top-24 z-30 space-y-2 text-sm">
+        {!learningReady && <div role={learningError ? "alert" : "status"} className="border border-amber-400/60 bg-zinc-900 px-4 py-2 rounded-xl"><p>{learningError || (lang==='sq'?'Po ngarkohet progresi i ruajtur...':'Loading saved learning...')}</p><button onClick={reloadLearning} disabled={learningLoading || progressSaving || isSubmittingSub} className="underline min-h-11 disabled:opacity-50">{lang==='sq'?'Ringarko progresin':'Reload saved learning'}</button></div>}
+        {(progressSaving || isSubmittingSub) && <p role="status" className="border border-white/15 bg-zinc-900 px-4 py-3 rounded-xl">{progressSaving ? (lang==='sq'?'Po ruhet progresi...':'Saving progress...') : (lang==='sq'?'Po dorëzohet laboratori...':'Submitting lab...')} {lang==='sq'?'Prisni konfirmimin para se të dilni nga moduli.':'Wait for confirmation before leaving this module.'}</p>}
+      </div>}
+
       {/* Futuristic Reward Modal */}
       {showReward && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="bg-zinc-900 border border-emerald-500/30 rounded-[2.5rem] p-10 max-w-md w-full shadow-[0_0_80px_rgba(16,185,129,0.2)] text-center animate-in fade-in zoom-in duration-500 relative overflow-hidden">
+          <div className="bg-zinc-900 border border-emerald-500/30 rounded-3xl sm:rounded-[2.5rem] p-6 sm:p-10 max-w-md w-full shadow-[0_0_80px_rgba(16,185,129,0.2)] text-center animate-in fade-in zoom-in duration-500 relative overflow-hidden">
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-64 bg-emerald-500/20 rounded-full blur-[80px] pointer-events-none" />
             
             <div className="relative z-10">
@@ -334,107 +337,95 @@ function ModuleContent() {
         </div>
       )}
 
+      {/* Phones: jump between the parts of a long page. */}
+      <div role="group" aria-label={t('module.sections')} className="lg:hidden sticky top-[calc(3.5rem+env(safe-area-inset-top))] sm:top-20 z-20 -mx-4 -mt-3 sm:mx-0 sm:mt-0 grid grid-cols-3 border-b sm:border border-white/10 sm:rounded-xl bg-zinc-950/95 backdrop-blur-xl px-2">
+        {[['module-lessons', t('module.tab_lessons')], ['module-lab', t('module.tab_lab')], ['module-tutor', t('module.ai_tutor')]].map(([section, label]) => (
+          <button key={section} type="button" onClick={() => goTo(section)} className="min-h-12 text-sm font-medium text-zinc-300 hover:text-emerald-400 focus-visible:outline focus-visible:outline-emerald-400">
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="flex flex-col lg:flex-row lg:items-start gap-6">
       {/* Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <Link to="/dashboard" className="inline-flex items-center gap-2 text-sm text-zinc-400 hover:text-white mb-6 w-fit group">
+        <Link to="/dashboard" className="inline-flex min-h-11 items-center gap-2 text-sm text-zinc-400 hover:text-white mb-1 sm:mb-4 w-fit group">
           <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" /> {t('module.back')}
         </Link>
         
-        <div className="glass-panel rounded-3xl p-8 mb-6 relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/5 rounded-full blur-3xl" />
+        <div className="sm:glass-panel sm:rounded-3xl sm:p-8 sm:mb-6 relative sm:overflow-clip">
+          <div className="hidden sm:block absolute top-0 right-0 w-64 h-64 bg-emerald-500/5 rounded-full blur-3xl" />
           <div className="relative z-10">
-            <div className="flex flex-col md:flex-row md:justify-between md:items-start gap-6 mb-8">
+            <div className="flex flex-col md:flex-row md:justify-between md:items-start gap-4 sm:gap-6 mb-5 sm:mb-8">
               <div>
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 text-xs font-mono mb-4 border border-emerald-500/20">
-                  <Sparkles className="w-3 h-3" /> Module
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 text-xs font-mono mb-3 sm:mb-4 border border-emerald-500/20">
+                  {lang === 'sq' ? 'Moduli' : 'Module'} {CURRICULUM.findIndex(m => m.id === module.id) + 1} / {CURRICULUM.length}
                 </div>
-                <h1 className="text-4xl font-bold mb-3 tracking-tight">{module.title[lang]}</h1>
-                <p className="text-zinc-400 text-lg leading-relaxed max-w-2xl">{module.description[lang]}</p>
+                <h1 className="text-3xl sm:text-4xl font-bold mb-2 sm:mb-3 tracking-tight">{module.title[lang]}</h1>
+                <p className="text-zinc-400 text-base sm:text-lg leading-relaxed max-w-2xl">{module.description[lang]}</p>
               </div>
               <div className="flex flex-col gap-2 md:items-end shrink-0">
               <button 
                 disabled={progressDisabled || needsApproval}
                 title={needsApproval ? t('module.complete_hint') : undefined}
                   onClick={toggleComplete}
-                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium transition-all duration-300 shadow-lg shrink-0 ${completed ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/30' : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700 border border-white/10 hover:border-white/20'}`}
+                className={`flex min-h-12 items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-medium disabled:opacity-60 transition-all duration-300 shadow-lg shrink-0 ${completed ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/30' : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700 border border-white/10 hover:border-white/20'}`}
               >
                 {completed ? <CheckCircle2 className="w-5 h-5" /> : <Circle className="w-5 h-5" />}
                 {completed ? t('module.completed') : t('module.mark_complete')}
               </button>
-              {needsApproval && <p className="text-xs text-zinc-500 max-w-[16rem] md:text-right">{t('module.complete_hint')}</p>}
+              {needsApproval && <p className="text-sm sm:text-xs text-zinc-400 md:max-w-[16rem] md:text-right">{t('module.complete_hint')}</p>}
               </div>
             </div>
 
-            <div className="space-y-8">
-              {/* Architecture & Concept Text Card (Replaces forbidden video elements) */}
-              <div className="p-6 rounded-2xl bg-gradient-to-br from-zinc-900/90 to-zinc-950 border border-emerald-500/20 shadow-xl relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-48 h-48 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
-                <div className="flex items-center gap-3 mb-4">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-                    <Hexagon className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-white tracking-tight">Arkitektura & Konceptet Kryesore / Core Architecture</h3>
-                    <p className="text-xs text-zinc-400 font-mono">Udhëzues teknik me performancë të lartë (Static Architecture Card)</p>
-                  </div>
-                </div>
-
-                <div className="space-y-4 text-sm text-zinc-300 leading-relaxed font-light">
-                  <p>
-                    Kjo njësi përmban konceptet bazë të sigurisë, kontrollit të versioneve dhe shpërndarjes së vazhdueshme të softuerit sipas standardeve ShqipOps 2026.
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                    <div className="p-3 bg-zinc-950/80 rounded-xl border border-white/5">
-                      <span className="text-xs font-mono text-emerald-400 font-bold block mb-1">⚡ Parimi I: Izolimi</span>
-                      <p className="text-xs text-zinc-400">Përdorni kontenierë për të garantuar ekzekutim identik në mjediset Dev, Test dhe Prod.</p>
-                    </div>
-                    <div className="p-3 bg-zinc-950/80 rounded-xl border border-white/5">
-                      <span className="text-xs font-mono text-cyan-400 font-bold block mb-1">🔒 Parimi II: Zero-Trust</span>
-                      <p className="text-xs text-zinc-400">Sekretet dhe celësat e API-ve asnjëherë nuk dërgohen në klientin e shfletuesit.</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
+            <div className="space-y-6 sm:space-y-8">
               {/* Lessons */}
-              <div>
+              <div id="module-lessons" className="scroll-mt-32">
                 <h3 className="text-lg font-bold mb-4 tracking-tight">{t('module.lessons')}</h3>
                 <LessonPanel lessons={moduleLessons} active={activeLesson} onSelect={setActiveLesson} lang={lang} />
               </div>
 
+              <details className="group/principles rounded-2xl border border-white/10 bg-zinc-950/40 px-4 sm:px-6">
+                <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 text-sm font-semibold text-white [&::-webkit-details-marker]:hidden">
+                  <Hexagon aria-hidden className="w-4 h-4 text-emerald-400" />
+                  {lang === 'sq' ? 'Dy parime për çdo projekt' : 'Two principles for every project'}
+                  <Plus aria-hidden className="ml-auto w-4 h-4 text-zinc-400 transition-transform group-open/principles:rotate-45" />
+                </summary>
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-4 text-sm">
+                  <div>
+                    <dt className="font-semibold text-emerald-400">{lang === 'sq' ? 'Izolimi' : 'Isolation'}</dt>
+                    <dd className="text-zinc-300">{lang === 'sq' ? 'Përdorni kontejnerë që programi të ekzekutohet njësoj në mjediset Dev, Test dhe Prod.' : 'Use containers so that software runs the same way in Dev, Test and Prod.'}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold text-cyan-400">Zero Trust</dt>
+                    <dd className="text-zinc-300">{lang === 'sq' ? 'Sekretet dhe çelësat e API-ve nuk dërgohen kurrë te shfletuesi.' : 'Secrets and API keys are never sent to the browser.'}</dd>
+                  </div>
+                </dl>
+              </details>
+
               {/* Interactive Lab Section */}
-              <div>
+              <div id="module-lab" className="scroll-mt-32">
                 <div className="flex items-center gap-2 mb-4">
                   <TerminalIcon className="w-5 h-5 text-emerald-400" />
                   <h3 className="text-lg font-bold text-white tracking-tight">{t('module.lab')}</h3>
                 </div>
 
-                <div className="aspect-video bg-zinc-950 rounded-2xl border border-white/10 flex flex-col overflow-hidden relative shadow-2xl mb-8">
-                  <div className="bg-zinc-900 border-b border-white/10 px-4 py-2 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-rose-500/50" />
-                      <span className="w-2.5 h-2.5 rounded-full bg-amber-500/50" />
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/50" />
-                      <span className="ml-2 text-[10px] font-mono text-zinc-500 uppercase tracking-widest leading-none">shqipops-terminal</span>
-                    </div>
-                    {terminalOutput && (
-                      <button 
-                        onClick={() => {
-                          navigator.clipboard.writeText(terminalOutput);
-                          setMessages(prev => [...prev, { role: 'assistant', content: 'Output copied to clipboard!' }]);
-                        }}
-                        className="text-[10px] font-mono text-zinc-500 hover:text-emerald-400 transition-colors uppercase tracking-widest"
-                      >
-                        Copy Output
-                      </button>
-                    )}
-                  </div>
-                  <div className="flex-1 p-2">
+                {terminalOutput && (
+                  <button
+                    type="button"
+                    onClick={() => navigator.clipboard.writeText(terminalOutput).then(() => setOutputCopied(true), () => setOutputCopied(false))}
+                    className="flex min-h-11 items-center gap-2 text-sm text-zinc-400 hover:text-emerald-400"
+                  >
+                    {outputCopied && <Check className="w-4 h-4 text-emerald-400" />}
+                    {outputCopied ? (lang === 'sq' ? 'U kopjua' : 'Copied') : (lang === 'sq' ? 'Kopjo rezultatin' : 'Copy output')}
+                  </button>
+                )}
+                <div className="h-96 sm:h-auto sm:aspect-video flex flex-col mb-4">
+                  <div className="flex-1 min-h-0">
                     <Terminal key={id}
                       onCommand={(cmd) => {
                         if(!canWriteDraft())return;
-                        setTerminalOutput(prev => prev + `\n$ ${cmd}`); 
+                        setOutputCopied(false);setTerminalOutput(prev => prev + `\n$ ${cmd}`); 
                       }} 
                       onOutput={(out) => {
                         if(!canWriteDraft())return;
@@ -445,39 +436,39 @@ function ModuleContent() {
                 </div>
 
                 {/* Lab Practice & AI Quiz Header */}
-                <div className="flex items-center justify-between bg-zinc-950/40 p-4 rounded-xl border border-white/10">
+                <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-zinc-950/40 p-4 rounded-xl border border-white/10">
                   <div className="flex items-center gap-2">
                     <Sparkles className="w-5 h-5 text-emerald-400" />
                     <span className="text-sm font-bold text-white">
-                      {lang === 'sq' ? 'Kujdesu për Dijen: Sfidat e Modulit' : 'Test Your Skills: Module Challenge'}
+                      {lang === 'sq' ? 'Testo njohuritë: sfida e modulit' : 'Test Your Skills: Module Challenge'}
                     </span>
                   </div>
                   <button
                     ref={quizTrigger}
                     onClick={handleOpenQuiz}
-                    className="px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 rounded-lg text-xs font-bold border border-emerald-500/30 flex items-center gap-1.5 transition-all cursor-pointer"
+                    className="min-h-11 px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 rounded-lg text-sm font-bold border border-emerald-500/30 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   >
                     <HelpCircle className="w-4 h-4" />
-                    <span>{lang === 'sq' ? 'Provo Quiz-in AI' : 'Take AI Practice Quiz'}</span>
+                    <span>{lang === 'sq' ? 'Provo kuizin me AI' : 'Take AI Practice Quiz'}</span>
                   </button>
                 </div>
 
                 {/* Submission Form */}
-                <div className="glass-panel rounded-2xl p-6 border-zinc-800 bg-zinc-950/20">
-                  <div className="flex items-center justify-between mb-4">
+                <div className="rounded-2xl p-4 sm:p-6 border border-white/10 bg-zinc-950/40">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                     <h4 className="text-white font-bold flex items-center gap-2">
                       <Send className="w-4 h-4 text-emerald-400" />
-                      Lab Submission
+                      {lang === 'sq' ? 'Dorëzimi i laboratorit' : 'Lab Submission'}
                     </h4>
                     {!submissionStatus && (
                       <button
                         type="button"
                         onClick={handleRunAiAudit}
                         disabled={isAuditing || !explanation.trim()}
-                        className="px-3 py-1 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all disabled:opacity-40 cursor-pointer"
+                        className="min-h-11 px-3 py-1 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 rounded-lg text-sm font-semibold flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 cursor-pointer"
                       >
                         {isAuditing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                        <span>{lang === 'sq' ? 'Auditim me AI të Parë' : 'Run AI Pre-Review Audit'}</span>
+                        <span>{lang === 'sq' ? 'Kontroll paraprak me AI' : 'Run AI Pre-Review Audit'}</span>
                       </button>
                     )}
                   </div>
@@ -504,22 +495,22 @@ function ModuleContent() {
                   {submissionStatus ? (
                     <div className={`p-4 rounded-xl border ${submissionStatus.status === 'approved' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : submissionStatus.status === 'rejected' ? 'bg-red-500/10 border-red-500/20 text-red-400' : 'bg-amber-500/10 border-amber-500/20 text-amber-400'}`}>
                       <div className="flex justify-between items-center mb-2">
-                        <span className="font-bold uppercase text-xs tracking-widest">Status: {submissionStatus.status}</span>
-                        <span className="text-[10px] opacity-70">{new Date(submissionStatus.created_at).toLocaleDateString()}</span>
+                        <span className="font-bold uppercase text-xs tracking-wider">{lang === 'sq' ? 'Gjendja' : 'Status'}: {lang === 'sq' ? ({ submitted: 'dorëzuar', approved: 'miratuar', rejected: 'kthyer për përmirësim' }[submissionStatus.status as string] ?? submissionStatus.status) : submissionStatus.status}</span>
+                        <span className="text-xs">{new Date(submissionStatus.created_at).toLocaleDateString()}</span>
                       </div>
-                      {submissionStatus.status==='rejected'&&<button type="button" disabled={!learningReady||learningLoading||progressSaving||isSubmittingSub||!!draftCandidate} onClick={()=>{if(!canWriteDraft()||!learningReady||learningLoading||progressSaving||isSubmittingSub||currentSubmission.current!==submissionStatus||revisionView.current!==renderedRevisionView)return;revisionView.current=null;currentSubmission.current=null;setSubmissionStatus(null);submissionAttempt.current=null;setDraftWarning('Previous submission remains saved. Review your revised work before submitting again. Reload restores the latest saved submission.');}} className="underline px-3 py-3">Start a revised submission</button>}
+                      {submissionStatus.status==='rejected'&&<button type="button" disabled={!learningReady||learningLoading||progressSaving||isSubmittingSub||!!draftCandidate} onClick={()=>{if(!canWriteDraft()||!learningReady||learningLoading||progressSaving||isSubmittingSub||currentSubmission.current!==submissionStatus||revisionView.current!==renderedRevisionView)return;revisionView.current=null;currentSubmission.current=null;setSubmissionStatus(null);submissionAttempt.current=null;setDraftWarning('Previous submission remains saved. Review your revised work before submitting again. Reload restores the latest saved submission.');}} className="underline px-3 py-3">{lang === 'sq' ? 'Nis një dorëzim të ri' : 'Start a revised submission'}</button>}
                       {submissionStatus.admin_feedback && (
                         <div className="mt-3 pt-3 border-t border-white/5">
-                          <p className="text-xs font-bold mb-1">Instructor Feedback:</p>
+                          <p className="text-xs font-bold mb-1">{lang === 'sq' ? 'Mendimi i instruktorit:' : 'Instructor Feedback:'}</p>
                           <p className="text-sm italic text-zinc-300">"{submissionStatus.admin_feedback}"</p>
                         </div>
                       )}
                     </div>
                   ) : (
                     <form onSubmit={handleSubmission} aria-label="Lab submission" aria-busy={isSubmittingSub} className="space-y-4">
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="space-y-4">
                         <div className="space-y-1">
-                          <label htmlFor="lab-github-url" className="text-[10px] uppercase tracking-widest text-zinc-500 ml-1">GitHub Repo URL</label>
+                          <label htmlFor="lab-github-url" className="text-sm text-zinc-300 ml-1">{lang === 'sq' ? 'Adresa e depos në GitHub' : 'GitHub Repo URL'}</label>
                           <input 
                             type="url" id="lab-github-url" maxLength={2048} disabled={!!draftCandidate || isSubmittingSub || progressSaving}
                             value={githubUrl}
@@ -530,12 +521,12 @@ function ModuleContent() {
                           />
                         </div>
                         <div className="space-y-1">
-                          <label htmlFor="lab-explanation" className="text-[10px] uppercase tracking-widest text-zinc-500 ml-1">Explain your work</label>
-                          <input 
-                            type="text" id="lab-explanation" maxLength={16000} disabled={!!draftCandidate || isSubmittingSub || progressSaving}
+                          <label htmlFor="lab-explanation" className="text-sm text-zinc-300 ml-1">{lang === 'sq' ? 'Shpjegoni punën tuaj' : 'Explain your work'}</label>
+                          <textarea rows={3}
+                            id="lab-explanation" maxLength={16000} disabled={!!draftCandidate || isSubmittingSub || progressSaving}
                             value={explanation}
                             onChange={e => changeDraftInput('explanation',e.target.value)}
-                            placeholder="Briefly describe what you built..." 
+                            placeholder={lang === 'sq' ? 'Përshkruani shkurt çfarë ndërtuat...' : 'Briefly describe what you built...'} 
                             className="w-full bg-zinc-900 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:border-emerald-500 outline-none"
                             required
                           />
@@ -547,8 +538,9 @@ function ModuleContent() {
                         className="w-full py-3 bg-emerald-500 text-zinc-950 font-bold rounded-xl hover:bg-emerald-400 transition-all disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
                       >
                         {isSubmittingSub ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-4 h-4" />}
-                        Submit Lab for Review
+                        {lang === 'sq' ? 'Dorëzo për vlerësim' : 'Submit Lab for Review'}
                       </button>
+                      <p className="text-sm text-zinc-400">{lang === 'sq' ? 'Teksti i padorëzuar fshihet kur e rifreskoni ose e mbyllni faqen.' : 'Text you have not submitted is lost when you reload or close the page.'}</p>
                     </form>
                   )}
                 </div>
@@ -560,7 +552,7 @@ function ModuleContent() {
       </div>
 
       {/* AI Tutor & Chat History Container */}
-      <div className={`w-full ${showHistory ? 'lg:w-[560px]' : 'lg:w-[380px]'} h-[80vh] lg:h-[calc(100vh-8rem)] lg:sticky lg:top-24 flex flex-col md:flex-row glass-panel rounded-3xl overflow-hidden shrink-0 relative transition-all duration-300`}>
+      <div id="module-tutor" className={`scroll-mt-32 lg:scroll-mt-24 w-full ${showHistory ? 'lg:w-[560px]' : 'lg:w-[380px]'} h-[calc(100dvh-13rem)] min-h-[26rem] lg:h-[calc(100vh-8rem)] lg:sticky lg:top-24 flex flex-col md:flex-row glass-panel rounded-3xl overflow-hidden shrink-0 relative transition-all duration-300`}>
         {/* History Sidebar Panel */}
         {showHistory && (
           <div className="w-full md:w-[220px] bg-zinc-950/80 border-b md:border-b-0 md:border-r border-white/10 flex flex-col h-[200px] md:h-full relative z-10 select-none">
@@ -613,7 +605,7 @@ function ModuleContent() {
         <div className="flex-1 flex flex-col h-full overflow-hidden relative">
           <div className="absolute top-0 left-0 w-full h-32 bg-gradient-to-b from-emerald-500/10 to-transparent pointer-events-none" />
           
-          <div className="p-5 border-b border-white/10 bg-zinc-950/40 flex items-center justify-between relative z-10 backdrop-blur-md">
+          <div className="p-3 sm:p-5 border-b border-white/10 bg-zinc-950/40 flex items-center justify-between relative z-10 backdrop-blur-md">
             <div className="flex items-center gap-4">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400/20 to-cyan-400/20 flex items-center justify-center border border-emerald-500/30 shadow-[0_0_15px_rgba(16,185,129,0.15)]">
                 <Sparkles className="w-5 h-5 text-emerald-400" />
@@ -626,17 +618,18 @@ function ModuleContent() {
 
             <button
               onClick={() => setShowHistory(!showHistory)}
-              className={`p-2.5 rounded-xl border transition-all ${showHistory ? 'bg-emerald-500/25 text-emerald-400 border-emerald-500/30' : 'bg-zinc-900/60 border-white/10 text-zinc-400 hover:text-white hover:border-white/20'}`}
+              aria-label={t('module.chat_history')} aria-expanded={showHistory}
+              className={`flex h-11 w-11 items-center justify-center rounded-xl border transition-all ${showHistory ? 'bg-emerald-500/25 text-emerald-400 border-emerald-500/30' : 'bg-zinc-900/60 border-white/10 text-zinc-400 hover:text-white hover:border-white/20'}`}
               title={t('module.chat_history')}
             >
               <History className="w-4.5 h-4.5" />
             </button>
           </div>
           
-          <div className="flex-1 overflow-y-auto p-5 space-y-6 custom-scrollbar relative z-10">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 sm:space-y-6 custom-scrollbar relative z-10">
             {messages.map((msg, i) => (
               <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                <div className={`max-w-[85%] rounded-2xl px-5 py-4 text-sm shadow-lg ${msg.role === 'user' ? 'bg-gradient-to-br from-emerald-500 to-emerald-600 text-white rounded-tr-sm' : 'bg-zinc-800/80 border border-white/10 text-zinc-200 rounded-tl-sm backdrop-blur-sm'}`}>
+                <div className={`max-w-[90%] sm:max-w-[85%] break-words rounded-2xl px-4 sm:px-5 py-3 sm:py-4 text-[15px] sm:text-sm shadow-lg ${msg.role === 'user' ? 'bg-gradient-to-br from-emerald-500 to-emerald-600 text-white rounded-tr-sm' : 'bg-zinc-800/80 border border-white/10 text-zinc-200 rounded-tl-sm backdrop-blur-sm'}`}>
                   {msg.role === 'assistant' ? (
                     <div className="prose prose-invert prose-sm max-w-none prose-p:leading-relaxed prose-pre:bg-zinc-950 prose-pre:border prose-pre:border-white/10">
                       <ReactMarkdown>{msg.content}</ReactMarkdown>
@@ -658,16 +651,21 @@ function ModuleContent() {
             <div ref={chatEndRef} />
           </div>
 
-          <div className="p-4 border-t border-white/10 bg-zinc-950/40 relative z-10 backdrop-blur-md flex flex-col gap-3">
+          <div className="p-3 sm:p-4 border-t border-white/10 bg-zinc-950/40 relative z-10 backdrop-blur-md flex flex-col gap-2">
+            {aiError && <p role="alert" className="border border-amber-500/60 px-3 py-2 rounded-xl text-sm">{aiError}</p>}
+            <div className="flex flex-wrap items-center gap-x-4 text-xs text-zinc-400">
+              <button type="button" onClick={reloadChat} disabled={isTyping} className="underline min-h-11 hover:text-white disabled:opacity-50">{lang==='sq'?'Ringarko bisedën':'Reload saved chat'}</button>
+              {isTyping&&<><p role="status">{lang==='sq'?'Në pritje të përgjigjes...':'Waiting for chat confirmation...'}</p><button type="button" onClick={cancelChat} className="underline min-h-11 hover:text-white">{lang==='sq'?'Anulo pyetjen':'Cancel chat request'}</button></>}
+            </div>
             {/* Quick Prompts */}
-            <div className="flex gap-2 overflow-x-auto custom-scrollbar pb-2">
+            <div className="-mx-3 px-3 sm:mx-0 sm:px-0 flex gap-2 overflow-x-auto custom-scrollbar pb-1">
               {[1, 2, 3, 4, 5, 6, 7, 8].map((p) => (
                 <button
                   key={p}
                   onClick={() => {
                     if(canWriteDraft()&&!isTyping&&chatReady)setInput(t(`prompt.${p}`));
                   }}
-                  className="whitespace-nowrap px-3 py-1.5 bg-zinc-900 border border-white/10 rounded-full text-xs text-zinc-400 hover:text-emerald-400 hover:border-emerald-500/30 transition-colors"
+                  className="min-h-11 lg:min-h-9 whitespace-nowrap px-4 lg:px-3 bg-zinc-900 border border-white/10 rounded-full text-sm lg:text-xs text-zinc-300 hover:text-emerald-400 hover:border-emerald-500/30 transition-colors"
                 >
                   {t(`prompt.${p}`)}
                 </button>
@@ -680,7 +678,7 @@ function ModuleContent() {
                 value={input}
                 onChange={e => changeDraftInput('question',e.target.value)}
                 placeholder={t('module.ask')}
-                className="w-full bg-zinc-900/80 border border-white/10 rounded-xl pl-5 pr-14 py-4 text-sm text-white focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all shadow-inner placeholder:text-zinc-500"
+                className="w-full bg-zinc-900/80 border border-white/10 rounded-xl pl-4 sm:pl-5 pr-14 py-4 text-sm text-white focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all shadow-inner placeholder:text-zinc-500"
                 disabled={!!draftCandidate || isTyping || !chatReady}
                 aria-label="Question for AI mentor"
                 maxLength={4000}
@@ -689,7 +687,7 @@ function ModuleContent() {
                 type="submit"
                 disabled={!!draftCandidate || !input.trim() || isTyping || !chatReady}
                 aria-label="Send question"
-                className="absolute right-2 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center bg-emerald-500 text-zinc-950 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-emerald-400 hover:scale-105 transition-all shadow-lg cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center bg-emerald-500 text-zinc-950 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-emerald-400 transition-all shadow-lg cursor-pointer"
               >
                 <Send className="w-4 h-4 ml-0.5" />
               </button>
@@ -768,7 +766,7 @@ function ModuleContent() {
                             disabled={quizSubmitted}
                             aria-pressed={isSelected}
                             onClick={() => chooseQuizAnswer(idx,optIdx)}
-                            className={`w-full text-left px-3.5 py-2.5 rounded-lg border text-xs transition-all flex items-center justify-between cursor-pointer ${optionStyle}`}
+                            className={`w-full text-left min-h-11 px-3.5 py-2.5 rounded-lg border text-sm transition-all flex items-center justify-between cursor-pointer ${optionStyle}`}
                           >
                             <span>{opt}</span>
                             {quizSubmitted && isCorrect && <Check className="w-4 h-4 text-emerald-400" />}
@@ -777,7 +775,7 @@ function ModuleContent() {
                       })}
                     </div>
                     {quizSubmitted && (
-                      <div className="mt-2 text-xs text-emerald-400/90 bg-emerald-500/10 p-2.5 rounded-lg border border-emerald-500/20">
+                      <div className="mt-2 text-sm text-emerald-400/90 bg-emerald-500/10 p-2.5 rounded-lg border border-emerald-500/20">
                         <strong>{lang === 'sq' ? 'Shpjegimi:' : 'Explanation:'}</strong> {q.explanation}
                       </div>
                     )}

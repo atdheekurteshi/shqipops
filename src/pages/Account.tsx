@@ -60,12 +60,12 @@ export default function Account() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-12 space-y-6">
+    <div className="max-w-2xl mx-auto px-4 py-6 sm:py-12 space-y-4 sm:space-y-6">
       <div>
         <h1 className="text-3xl font-bold tracking-tight mb-2">{t('account.title')}</h1>
-        <p className="text-zinc-400">{user?.name} · {user?.email}</p>
+        <p className="text-zinc-400 break-words">{user?.name} · {user?.email}</p>
       </div>
-      <section className="glass-panel rounded-3xl p-6 sm:p-8">
+      <section className="glass-panel rounded-3xl p-5 sm:p-8">
         <h2 className="text-xl font-bold mb-2">{t('account.export_title')}</h2>
         <p className="text-zinc-400 text-sm mb-5">{t('account.export_text')}</p>
         {exportError && <p role="alert" className="mb-4 text-red-300 text-sm">{exportError}</p>}
@@ -73,7 +73,7 @@ export default function Account() {
           <Download className="w-4 h-4" /> {t('account.export_button')}
         </button>
       </section>
-      <section className="glass-panel rounded-3xl p-6 sm:p-8">
+      <section className="glass-panel rounded-3xl p-5 sm:p-8">
         <h2 className="text-xl font-bold mb-2">{t('account.delete_title')}</h2>
         <p className="text-zinc-400 text-sm mb-5">{t('account.delete_text')} <Link to="/privacy" className="text-emerald-400 underline">{t('footer.privacy')}</Link></p>
         <form onSubmit={remove}>

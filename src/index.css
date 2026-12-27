@@ -22,12 +22,39 @@
     background: rgba(255, 255, 255, 0.2);
   }
   
-  .glass-panel {
-    @apply bg-zinc-900/40 backdrop-blur-xl border border-white/10 shadow-2xl;
-  }
-  
   .text-gradient {
     @apply text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-cyan-400 to-blue-500;
+  }
+}
+
+/* A utility rather than a plain class, so that variants such as sm:glass-panel work. */
+@utility glass-panel {
+  @apply bg-zinc-900/40 backdrop-blur-xl border border-white/10 shadow-2xl;
+}
+
+/* iPhones zoom the page in when a focused field has text smaller than 16px. */
+@media (pointer: coarse) {
+  input, textarea, select {
+    font-size: 16px !important;
+  }
+}
+
+/* The phone tab bar (Navbar) covers the bottom of the page, so the footer leaves room for it.
+   It makes way for the on-screen keyboard while someone types. */
+body:has(.phone-tabs) footer {
+  padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+}
+@media (pointer: coarse) {
+  body:has(input:focus, textarea:focus) .phone-tabs {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
 

@@ -28,7 +28,7 @@ export default function App() {
       <AuthProvider>
         <ToastProvider>
           <BrowserRouter>
-            <div className="min-h-screen bg-[#050505] text-zinc-50 font-sans selection:bg-emerald-500/30 relative overflow-x-hidden">
+            <div className="min-h-screen bg-[#050505] text-zinc-50 font-sans selection:bg-emerald-500/30 relative overflow-x-clip">
               {/* Atmospheric Background */}
               <div className="fixed inset-0 z-0 pointer-events-none">
                 <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] rounded-full bg-emerald-500/10 blur-[120px]" />
@@ -37,7 +37,7 @@ export default function App() {
               
               <div className="relative z-10">
                 <Navbar />
-                <main className="pt-20 pb-8 min-h-[calc(100vh-5rem)]">
+                <main className="pt-[calc(4rem+env(safe-area-inset-top))] sm:pt-20 pb-8 min-h-[calc(100vh-5rem)]">
                   <ScrollToTarget />
                   <ErrorBoundary><Suspense fallback={<div role="status" aria-label="Loading" className="min-h-[60vh]" />}><Routes>
                     <Route path="/" element={<Home />} />
