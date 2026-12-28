@@ -13,6 +13,7 @@ export default function AdminDashboard() {
 
   const alive=useRef(true),reviewBusy=useRef(false),reviewView=useRef<object|null>(null);
   const [isReviewSaving,setIsReviewSaving]=useState(false);
+  const [waiting,setWaiting]=useState(0);
   const aiAttempt=useRef<AbortController|null>(null);
   const cancelAiDraft=()=>{aiAttempt.current?.abort();aiAttempt.current=null;if(alive.current)setIsAutoGrading(null);};
   const renderedReview={};
@@ -31,7 +32,7 @@ export default function AdminDashboard() {
       const res = await apiFetch('/api/admin/submissions');
       if (res.ok) {
         const data = await res.json();
-        if(alive.current)setSubmissions(data.submissions);
+        if(alive.current){setSubmissions(data.submissions);setWaiting(data.waiting??0);}
       }
     } catch (err) {
       console.error(err);
@@ -126,6 +127,8 @@ export default function AdminDashboard() {
           />
         </div>
       </div>
+
+      {waiting>submissions.length&&<p className="text-sm text-zinc-400 mb-6">{waiting} projects are waiting for review. The newest {submissions.length} are shown and searched; the next ones appear as you review these.</p>}
 
       <div className="grid grid-cols-1 gap-6">
         {filteredSubmissions.length === 0 ? (

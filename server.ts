@@ -1,7 +1,6 @@
 import express from 'express';
 import path from 'path';
 import Database from 'better-sqlite3';
-import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import cookieParser from 'cookie-parser';
 import Stripe from 'stripe';
@@ -10,6 +9,9 @@ import {validModule,validSubmission} from './server/learningInput';
 import { securityHeaders } from './server/securityHeaders';
 import { createMailer, passwordResetMail } from './server/mail';
 import { createPasswordResets, resetLink, validPassword } from './server/passwordReset';
+import { checkPassword, hashPassword, PasswordsBusy, unknownPasswordHash } from './server/passwords';
+import { createLeaderboard } from './server/leaderboard';
+import { reviewQueue } from './server/reviewQueue';
 import { deleteAccount, exportAccount } from './server/accountData';
 import { createAiBudget, validAiInput } from './server/aiBudget';
 import { CONTRIBUTION_AMOUNT, CONTRIBUTION_CURRENCY, publicOrigin, checkoutUrl, matchesPayment } from './server/paymentPolicy';
@@ -23,6 +25,9 @@ const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
   throw new Error('JWT_SECRET must be configured with at least 32 characters');
 }
+
+// As a key object: with a plain string, every check first tries to read it as a public key, which is slow.
+const JWT_KEY = crypto.createSecretKey(Buffer.from(JWT_SECRET));
 
 // Vite's dev server injects inline scripts, so the policy applies to the built app only.
 if (process.env.NODE_ENV === 'production') app.use(securityHeaders);
@@ -39,22 +44,32 @@ const db = new Database(process.env.DB_PATH || 'devops.db');
 // busy_timeout makes writes wait for its short checkpoint locks instead of failing.
 db.pragma('journal_mode = WAL');
 db.pragma('busy_timeout = 5000');
+// Every query text in the app is fixed, so each one is compiled once and reused.
+const compile = db.prepare.bind(db), compiled = new Map<string, Database.Statement>();
+db.prepare = ((sql: string) => {
+  let statement = compiled.get(sql);
+  if (!statement) compiled.set(sql, statement = compile(sql));
+  return statement;
+}) as typeof db.prepare;
 
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 const PASSWORD_RULE = 'Password must be between 8 and 128 characters';
 // Used so that a login for an unknown email takes as long as a wrong password.
-const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10);
+const DUMMY_PASSWORD_HASH = unknownPasswordHash(crypto.randomBytes(16).toString('hex'));
 
 // Minimal in-memory rate limiter for auth endpoints (per IP, per route).
 function rateLimit(maxAttempts: number, windowMs: number) {
   const hits = new Map<string, { count: number; resetAt: number }>();
+  let sweepAt = 0;
   return (req: any, res: any, next: any) => {
     const key = `${req.ip}:${req.path}`;
     const now = Date.now();
     const entry = hits.get(key);
     if (!entry || entry.resetAt <= now) {
       hits.set(key, { count: 1, resetAt: now + windowMs });
-      if (hits.size > 10000) {
+      // At most once a minute: going through the whole list for every new visitor would stall a busy server.
+      if (hits.size > 10000 && now >= sweepAt) {
+        sweepAt = now + 60_000;
         for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
       }
       return next();
@@ -164,6 +179,16 @@ try {
 try {
   db.exec("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0");
 } catch (e) {}
+// Without these, finding one learner's rows reads the whole table, on every page view.
+db.exec(`
+  CREATE INDEX IF NOT EXISTS users_by_email ON users (lower(email));
+  CREATE INDEX IF NOT EXISTS submissions_by_user ON submissions (user_id, module_id);
+  CREATE INDEX IF NOT EXISTS submissions_by_status ON submissions (status);
+  CREATE INDEX IF NOT EXISTS chat_sessions_by_user ON chat_sessions (user_id, module_id);
+  CREATE INDEX IF NOT EXISTS chat_history_by_user ON chat_history (user_id, module_id, session_id);
+  CREATE INDEX IF NOT EXISTS progress_by_completion ON progress (completed, user_id, completed_at);
+  CREATE INDEX IF NOT EXISTS checkout_receipts_by_user ON checkout_receipts (user_id);
+`);
 // Stripe setup
 let stripeClient: Stripe | null = null;
 function getStripe() {
@@ -176,11 +201,21 @@ function getStripe() {
 const aiBudget = createAiBudget(db);
 const passwordResets = createPasswordResets(db);
 const mailer = createMailer();
+const leaderboard = createLeaderboard(db);
+
+function passwordFailure(res: any, err: any, what: string) {
+  if (err instanceof PasswordsBusy) {
+    res.setHeader('Retry-After', '10');
+    return res.status(503).json({ code: 'BUSY', error: 'Too many people are signing in right now. Please try again in a moment.' });
+  }
+  console.error(`${what} failed:`, err?.code || 'unknown error');
+  res.status(500).json({ error: `${what} failed` });
+}
 
 const SESSION_COOKIE = { httpOnly: true, secure: true, sameSite: 'lax' } as const;
 // Sessions carry the account's token version. A password reset raises it, which ends every older session.
 function startSession(res: any, user: { id: number; email: string; name: string; token_version: number }) {
-  const token = jwt.sign({ id: user.id, email: user.email, name: user.name, v: user.token_version }, JWT_SECRET!, { expiresIn: '7d' });
+  const token = jwt.sign({ id: user.id, email: user.email, name: user.name, v: user.token_version }, JWT_KEY, { expiresIn: '7d' });
   res.cookie('token', token, { ...SESSION_COOKIE, maxAge: 7 * 24 * 60 * 60 * 1000 });
   return token;
 }
@@ -210,8 +245,7 @@ const authenticate = (req: any, res: any, next: any) => {
 
   if (!token) return res.status(401).json({ error: 'Unauthorized' });
   try {
-    const secret = JWT_SECRET;
-    const decoded = jwt.verify(token, secret) as any;
+    const decoded = jwt.verify(token, JWT_KEY, { algorithms: ['HS256'] }) as any;
     
     if (!decoded || !decoded.id) {
       console.error('Invalid token payload');
@@ -242,7 +276,7 @@ const adminOnly = (req: any, res: any, next: any) => {
 };
 
 // API Routes
-app.post('/api/auth/register', authRateLimit, (req, res) => {
+app.post('/api/auth/register', authRateLimit, async (req, res) => {
   const { password } = req.body;
   if (typeof req.body.name !== 'string' || typeof req.body.email !== 'string' || typeof password !== 'string' || !req.body.name.trim() || !req.body.email.trim() || !password) {
     return res.status(400).json({ error: 'Name, email, and password are required' });
@@ -257,7 +291,7 @@ app.post('/api/auth/register', authRateLimit, (req, res) => {
   }
 
   try {
-    const hashedPassword = bcrypt.hashSync(password, 10);
+    const hashedPassword = await hashPassword(password);
     const role = 'student';
     const stmt = db.prepare('INSERT INTO users (name, email, password, role, is_contributor) VALUES (?, ?, ?, ?, ?)');
     const info = stmt.run(name, email, hashedPassword, role, 0);
@@ -267,12 +301,13 @@ app.post('/api/auth/register', authRateLimit, (req, res) => {
     console.log(`Registered user ${userId}`);
     res.json({ success: true, token, user: { id: userId, name, email, role, is_contributor: 0 } });
   } catch (err: any) {
-    console.error('Registration failed:', err?.code || 'unknown error');
-    res.status(500).json({ error: 'Registration failed' });
+    // The same email can arrive twice while the first password is still being processed.
+    if (err?.code === 'SQLITE_CONSTRAINT_UNIQUE') return res.status(409).json({ error: 'An account with this email already exists' });
+    passwordFailure(res, err, 'Registration');
   }
 });
 
-app.post('/api/auth/login', authRateLimit, (req, res) => {
+app.post('/api/auth/login', authRateLimit, async (req, res) => {
   const { email, password } = req.body;
   
   if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
@@ -280,7 +315,9 @@ app.post('/api/auth/login', authRateLimit, (req, res) => {
   }
 
   const user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email.trim().toLowerCase()) as any;
-  const passwordOk = bcrypt.compareSync(password, user?.password || DUMMY_PASSWORD_HASH);
+  let passwordOk = false;
+  try { passwordOk = await checkPassword(password, user?.password || DUMMY_PASSWORD_HASH); }
+  catch (err) { return passwordFailure(res, err, 'Login'); }
   if (!user || !passwordOk) {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
@@ -310,10 +347,13 @@ app.post('/api/auth/forgot-password', authRateLimit, (req, res) => {
   res.json({ success: true });
 });
 
-app.post('/api/auth/reset-password', authRateLimit, (req, res) => {
+app.post('/api/auth/reset-password', authRateLimit, async (req, res) => {
   const { token, password } = req.body;
   if (!validPassword(password)) return res.status(400).json({ error: PASSWORD_RULE });
-  if (!passwordResets.redeem(token, password)) return res.status(400).json({ code: 'RESET_LINK_INVALID', error: 'This reset link has expired or was already used' });
+  let changed = false;
+  try { changed = await passwordResets.redeem(token, password); }
+  catch (err) { return passwordFailure(res, err, 'Password reset'); }
+  if (!changed) return res.status(400).json({ code: 'RESET_LINK_INVALID', error: 'This reset link has expired or was already used' });
   res.clearCookie('token', SESSION_COOKIE);
   res.json({ success: true });
 });
@@ -324,15 +364,19 @@ app.get('/api/account/export', authenticate, (req: any, res) => {
   res.json(exportAccount(db, req.user.id));
 });
 
-app.post('/api/account/delete', authRateLimit, authenticate, (req: any, res) => {
+app.post('/api/account/delete', authRateLimit, authenticate, async (req: any, res) => {
   const stored = db.prepare('SELECT password FROM users WHERE id = ?').get(req.user.id) as any;
   // 403, not 401: the session is fine, and the app signs people out on 401.
-  if (typeof req.body.password !== 'string' || !bcrypt.compareSync(req.body.password, stored.password)) {
+  let passwordOk = false;
+  try { passwordOk = typeof req.body.password === 'string' && await checkPassword(req.body.password, stored.password); }
+  catch (err) { return passwordFailure(res, err, 'Account deletion'); }
+  if (!passwordOk) {
     return res.status(403).json({ code: 'WRONG_PASSWORD', error: 'The password is not correct' });
   }
   if (deleteAccount(db, req.user.id) === 'last_admin') {
     return res.status(409).json({ code: 'LAST_ADMIN', error: 'This is the only admin account. Make someone else admin first.' });
   }
+  leaderboard.forget();
   console.log(`Deleted user ${req.user.id}`);
   res.clearCookie('token', SESSION_COOKIE);
   res.json({ success: true });
@@ -387,13 +431,7 @@ app.post('/api/submissions', authenticate, (req: any, res) => {
 
 // Admin Submissions Management
 app.get('/api/admin/submissions', authenticate, adminOnly, (req, res) => {
-  const submissions = db.prepare(`
-    SELECT s.*, u.name as user_name, u.email as user_email 
-    FROM submissions s
-    JOIN users u ON s.user_id = u.id
-    ORDER BY s.created_at DESC
-  `).all();
-  res.json({ submissions });
+  res.json(reviewQueue(db));
 });
 
 app.post('/api/admin/submissions/:id/review', authenticate, adminOnly, (req, res) => {
@@ -492,15 +530,7 @@ app.get('/api/payments/:sessionId', authenticate, (req: any, res) => {
 
 // Names are personal data: only signed-in learners see them, and only for people who completed a module.
 app.get('/api/leaderboard', authenticate, (req, res) => {
-  const leaderboard = db.prepare(`
-    SELECT u.name, COUNT(p.module_id) as completed_count
-    FROM users u
-    JOIN progress p ON u.id = p.user_id AND p.completed = 1
-    GROUP BY u.id
-    ORDER BY completed_count DESC, MAX(p.completed_at) ASC
-    LIMIT 5
-  `).all();
-  res.json({ leaderboard });
+  res.json({ leaderboard: leaderboard.top() });
 });
 
 // Liveness check for the hosting platform: only whether the app can use its database.
@@ -525,8 +555,7 @@ app.get('/api/health', async (req, res) => {
   };
 
   try {
-    const userCount = db.prepare('SELECT count(*) as count FROM users').get() as any;
-    checks.database = userCount.count >= 0;
+    checks.database = !!db.prepare('SELECT 1').get();
   } catch (e) {
     checks.database = false;
   }
@@ -801,6 +830,9 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist', 'client');
+    // The build puts a hash of the content in these file names, so a file never changes: browsers and the
+    // host's edge cache can keep it, and only the small page itself is asked for again.
+    app.use('/assets', express.static(path.join(distPath, 'assets'), { immutable: true, maxAge: '1y' }));
     app.use(express.static(distPath));
     app.all('/api/*', (req, res) => { res.status(404).json({ error: 'Not found' }); });
     app.get('*', (req, res) => {

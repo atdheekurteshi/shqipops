@@ -41,6 +41,18 @@ backup path would corrupt the backup.
 
 Deploys stop the old container before starting the new one, so the site is down for a few seconds.
 
+## How many people it can serve
+
+Measured with `npm run loadtest` (see `loadtest/README.md`), with one action per person every 30 seconds:
+about 4,000 people at the same time on 0.5 CPU and 10,000 on 1 CPU. In Render, turn on **edge caching** for the
+service so that the app's files are served without using the server. Logins are the most expensive step: about 6
+per second on 0.5 CPU and 13 on 1 CPU.
+
+`AUTH_RATE_LIMIT` (default 10) is how many logins, and how many sign-ups, one network may try in 15 minutes. A class
+that shares one Wi-Fi counts as one network, so raise it before a class signs up together.
+
+More than one server needs a shared database (such as Postgres) instead of SQLite.
+
 ## Any other host
 
 ```sh

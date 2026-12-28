@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import bcrypt from 'bcryptjs';
+import { hashPassword } from './passwords';
 
 const LIFETIME_MS = 60 * 60 * 1000;
 const RESEND_AFTER_MS = 2 * 60 * 1000;
@@ -22,11 +22,11 @@ export function createPasswordResets(db: any, now: () => number = Date.now) {
       return token;
     },
     /** Changes the password, uses up every open link of the account, and signs out all of its sessions. */
-    redeem(token: unknown, password: string): boolean {
+    async redeem(token: unknown, password: string): Promise<boolean> {
       if (typeof token !== 'string' || token.length > 200) return false;
       const find = db.prepare('SELECT user_id FROM password_resets WHERE token_hash = ? AND expires_at > ?');
       if (!find.get(hash(token), now())) return false;
-      const hashed = bcrypt.hashSync(password, 10);
+      const hashed = await hashPassword(password);
       return db.transaction(() => {
         const row = find.get(hash(token), now());
         if (!row) return false;
