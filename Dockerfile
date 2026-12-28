@@ -24,8 +24,6 @@ COPY --from=litestream /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-cert
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
-# Read at runtime by the content audit on /diagnostics.
-COPY src/data/lessons.ts ./src/data/lessons.ts
 COPY docker/litestream.yml /etc/litestream.yml
 COPY docker/entrypoint.sh docker/check-backup.sh /usr/local/bin/
 

@@ -10,6 +10,13 @@ export function chatHistory(data:any):Message[]{
  if(!Array.isArray(data?.history)||data.history.length>1000||data.history.some((m:any)=>!m||!['user','assistant'].includes(m.role)||!text(m.content,20000)))throw Error('Invalid history');
  return data.history.map((m:any)=>({role:m.role,content:m.content}));
 }
+// The server answers these before it saves or sends anything, so the conversation on screen is still current.
+class ChatRefused extends Error{}
+const refusals:Record<string,string>={
+ AI_LIMIT_REACHED:'Daily AI usage limit reached. Your question is kept; try again after the daily reset.',
+ AI_DISABLED:'AI service is not enabled. Your question is kept and was not sent.',
+ AI_USAGE_UNAVAILABLE:'AI usage could not be checked. Your question is kept and was not sent; try again later.',
+};
 export function createChatLifecycle(moduleId:string,request:typeof fetch,events:{busy:(v:boolean)=>void;ready:(v:boolean)=>void;error:(v:string|null)=>void;snapshot:(v:Snapshot)=>void;answered:(question:string)=>void}){
  let owner:AbortController|null=null,ready=false;
  let saved:Snapshot={sessions:[],sessionId:'',messages:[]};
@@ -18,10 +25,10 @@ export function createChatLifecycle(moduleId:string,request:typeof fetch,events:
   if(owner||(needsReady&&!ready))return false;
   const c=new AbortController();owner=c;const current=()=>owner===c&&!c.signal.aborted;
   const check=()=>{if(!current())throw Error('Cancelled chat action');};
-  const read=async(path:string,init?:RequestInit)=>{const r=await request(path,{...init,signal:c.signal});check();if(!r.ok)throw Error('Chat request failed');const data=await r.json();check();return data;};
+  const read=async(path:string,init?:RequestInit)=>{const r=await request(path,{...init,signal:c.signal});check();if(!r.ok){const refusal=refusals[(await r.json().catch(()=>null))?.code];check();throw refusal?new ChatRefused(refusal):Error('Chat request failed');}const data=await r.json();check();return data;};
   events.busy(true);events.error(null);
   try{await work(read,check);check();return true;}
-  catch{if(current()){ready=false;events.ready(false);events.error('Chat action was not confirmed. Your question and previous conversation are kept. Reload saved chat before retrying; a cancelled send may already be saved.');}return false;}
+  catch(error){if(current()&&error instanceof ChatRefused)events.error(error.message);else if(current()){ready=false;events.ready(false);events.error('Chat action was not confirmed. Your question and previous conversation are kept. Reload saved chat before retrying; a cancelled send may already be saved.');}return false;}
   finally{if(current()){owner=null;c.abort();events.busy(false);}}
  }
  const publish=(snapshot:Snapshot)=>{saved=snapshot;ready=true;events.snapshot(snapshot);events.ready(true);};

@@ -5,7 +5,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { apiFetch,TOKEN_KEY } from '../services/api';
-import {createSignInAttempt,SignInCancelled,safeSignInDestination} from '../services/signInAttempt';
+import {createSignInAttempt,SignInCancelled,SignInRefused,safeSignInDestination} from '../services/signInAttempt';
 
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 const REQ_MIN_LENGTH = 8;
@@ -62,7 +62,7 @@ export default function Register() {
 
     if (!isFormValid) {
       triggerShake();
-      setError('Ju lutemi plotësoni të gjitha kushtet e sigurisë para regjistrimit.');
+      setError(t('auth.fill_fields'));
       return;
     }
 
@@ -73,7 +73,7 @@ export default function Register() {
       navigate('/dashboard',{replace:true});
     } catch(error) {
       if(error instanceof SignInCancelled || !mounted.current)return;
-      triggerShake();setError(error instanceof Error?error.message:'Sign-in could not be confirmed. Please try again.');
+      triggerShake();setError(error instanceof SignInRefused?t(`auth.error.${error.status}`):error instanceof Error?error.message:'Sign-in could not be confirmed. Please try again.');
     }
   };
 
@@ -120,6 +120,7 @@ export default function Register() {
               </div>
               <input
                 id="reg-name"
+                autoComplete="name"
                 type="text"
                 required
                 value={name}
@@ -149,6 +150,7 @@ export default function Register() {
               </div>
               <input
                 id="reg-email"
+                autoComplete="email"
                 type="email"
                 required
                 value={email}
@@ -166,7 +168,7 @@ export default function Register() {
               />
             </div>
             {touchedEmail && !isEmailValid && email.length > 0 && (
-              <p className="text-[11px] text-red-400 ml-1 font-mono">Format jo i vlefshëm i email-it (RFC 5322 standard)</p>
+              <p className="text-[11px] text-red-400 ml-1 font-mono">{t('auth.invalid_email')}</p>
             )}
           </div>
 
@@ -181,6 +183,7 @@ export default function Register() {
               </div>
               <input
                 id="reg-password"
+                autoComplete="new-password"
                 type="password"
                 required
                 value={password}
@@ -202,31 +205,35 @@ export default function Register() {
           {/* Password Requirements Checklist */}
           {password.length > 0 && (
             <div className="p-3 bg-zinc-950/60 rounded-xl border border-white/5 space-y-1.5 text-xs text-zinc-400 font-mono">
-              <p className="text-[10px] uppercase text-zinc-500 tracking-wider mb-1">Kërkesat e fjalëkalimit:</p>
+              <p className="text-[10px] uppercase text-zinc-500 tracking-wider mb-1">{t('auth.rules')}</p>
               <div className="grid grid-cols-2 gap-x-2 gap-y-1">
                 <div className={`flex items-center gap-1.5 ${passLength ? 'text-emerald-400' : 'text-zinc-500'}`}>
                   <Check className={`w-3.5 h-3.5 ${passLength ? 'text-emerald-400' : 'opacity-20'}`} />
-                  <span>Min 8 karaktere</span>
+                  <span>{t('auth.rule.length')}</span>
                 </div>
                 <div className={`flex items-center gap-1.5 ${passUpper ? 'text-emerald-400' : 'text-zinc-500'}`}>
                   <Check className={`w-3.5 h-3.5 ${passUpper ? 'text-emerald-400' : 'opacity-20'}`} />
-                  <span>1 Shkronjë e Madhe</span>
+                  <span>{t('auth.rule.upper')}</span>
                 </div>
                 <div className={`flex items-center gap-1.5 ${passLower ? 'text-emerald-400' : 'text-zinc-500'}`}>
                   <Check className={`w-3.5 h-3.5 ${passLower ? 'text-emerald-400' : 'opacity-20'}`} />
-                  <span>1 Shkronjë e Vogël</span>
+                  <span>{t('auth.rule.lower')}</span>
                 </div>
                 <div className={`flex items-center gap-1.5 ${passNum ? 'text-emerald-400' : 'text-zinc-500'}`}>
                   <Check className={`w-3.5 h-3.5 ${passNum ? 'text-emerald-400' : 'opacity-20'}`} />
-                  <span>1 Numër (0-9)</span>
+                  <span>{t('auth.rule.number')}</span>
                 </div>
                 <div className={`flex items-center gap-1.5 col-span-2 ${passSpec ? 'text-emerald-400' : 'text-zinc-500'}`}>
                   <Check className={`w-3.5 h-3.5 ${passSpec ? 'text-emerald-400' : 'opacity-20'}`} />
-                  <span>1 Simbol pyetës/special (!@#$%^&*)</span>
+                  <span>{t('auth.rule.special')}</span>
                 </div>
               </div>
             </div>
           )}
+
+          <p className="text-xs text-zinc-400 leading-relaxed">
+            {t('auth.consent')} <Link to="/terms" className="text-emerald-400 underline">{t('footer.terms')}</Link>. {t('auth.consent_privacy')} <Link to="/privacy" className="text-emerald-400 underline">{t('footer.privacy')}</Link>.
+          </p>
 
           {/* Submit Button */}
           <button
@@ -242,7 +249,7 @@ export default function Register() {
             {isLoading ? (
               <div className="flex items-center gap-2">
                 <div className="w-5 h-5 border-2 border-zinc-950 border-t-transparent rounded-full animate-spin" />
-                <span>Po krijohet llogaria...</span>
+                <span>{t('auth.creating')}</span>
               </div>
             ) : (
               <>

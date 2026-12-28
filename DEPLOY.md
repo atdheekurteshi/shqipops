@@ -29,6 +29,7 @@ backup path would corrupt the backup.
 | `JWT_SECRET` | Random, at least 32 characters. Render generates it. Changing it logs everyone out. |
 | `APP_ORIGIN` | Public address with no path, such as `https://shqipops.com`. Checkout is off without it. |
 | `TRUST_PROXY` | Number of proxies in front of the app: 3 on Render, 1 behind a single Nginx or Caddy |
+| `SMTP_URL`, `MAIL_FROM` | Email for password resets, from any email provider: `smtps://user:password@host:465` and `ShqipOps <no-reply@your-domain>`. Percent-encode special characters in the password. |
 | `GEMINI_API_KEY`, `AI_ENABLED` | AI features. Off unless `AI_ENABLED` is `true` and both limits below are set. |
 | `AI_DAILY_USER_LIMIT`, `AI_DAILY_GLOBAL_LIMIT` | AI requests allowed per day for one user and for everyone together, such as `30` and `500`. This caps requests, not money, so also set a budget alert with Google. |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Payments. Checkout is off unless both and `APP_ORIGIN` are set. |
@@ -40,6 +41,18 @@ backup path would corrupt the backup.
 
 Deploys stop the old container before starting the new one, so the site is down for a few seconds.
 
+## How many people it can serve
+
+Measured with `npm run loadtest` (see `loadtest/README.md`), with one action per person every 30 seconds:
+about 4,000 people at the same time on 0.5 CPU and 10,000 on 1 CPU. In Render, turn on **edge caching** for the
+service so that the app's files are served without using the server. Logins are the most expensive step: about 6
+per second on 0.5 CPU and 13 on 1 CPU.
+
+`AUTH_RATE_LIMIT` (default 10) is how many logins, and how many sign-ups, one network may try in 15 minutes. A class
+that shares one Wi-Fi counts as one network, so raise it before a class signs up together.
+
+More than one server needs a shared database (such as Postgres) instead of SQLite.
+
 ## Any other host
 
 ```sh
@@ -49,6 +62,20 @@ docker run -d --name shqipops --restart unless-stopped --stop-timeout 30 \
 ```
 
 Put a reverse proxy with HTTPS in front. Login cookies are only sent over HTTPS.
+
+## Before the public launch
+
+- Fill in `src/data/operator.ts` (legal name, address, contact email, governing law). Until then the terms,
+  privacy, cookie and refund pages show a draft notice. Have a lawyer review the texts in `src/data/legal.ts`.
+- Turn on billing for the Gemini key. Google requires its paid service for apps offered in the EU, the UK or
+  Switzerland, and the privacy policy says that ShqipOps uses it.
+- Request a password reset for your own account and check that the email arrives.
+
+## Someone forgot their password
+
+They use **Forgot your password?** on the login page. If email is not set up, or the message does not arrive,
+run `node dist/scripts/reset-link.cjs user@example.com` in the **Shell** tab. It prints a link that works once,
+for one hour. Send it only after you have checked that the person owns the account.
 
 ## Backups
 
@@ -72,4 +99,5 @@ restart. Everything written after that moment is rolled back.
 - It is applied once per timestamp. Remove the variable afterwards.
 - The replaced database stays on the disk as `shqipops.db.before-restore-*`. Delete it when you no
   longer need it.
+- Accounts that people deleted after that moment come back. Delete them again.
 - Precision is seconds for the last few minutes, and up to about an hour for older moments.

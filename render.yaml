@@ -19,6 +19,10 @@ services:
         value: "3"
       - key: APP_ORIGIN
         sync: false
+      - key: SMTP_URL
+        sync: false
+      - key: MAIL_FROM
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: AI_ENABLED

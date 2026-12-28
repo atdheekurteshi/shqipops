@@ -49,7 +49,7 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
         selectionBackground: '#10b98140',
       },
       fontFamily: 'JetBrains Mono, monospace',
-      fontSize: 14,
+      fontSize: terminalRef.current.clientWidth < 480 ? 12 : 14,
       cursorBlink: true,
       disableStdin: false,
     });
@@ -153,6 +153,9 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
       clearTimeout(timer);
       window.removeEventListener('resize', handleResize);
       resizeObserver.disconnect();
+      // xterm 5.3 still runs a scheduled scroll refresh after dispose, which then throws because its renderer is gone.
+      const viewport = (term as any)._core?.viewport;
+      if (viewport) viewport.syncScrollArea = viewport._innerRefresh = () => {};
       term.dispose();
     };
   }, []);
@@ -160,39 +163,39 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
   return (
     <div className="w-full h-full bg-zinc-950 rounded-xl overflow-hidden border border-white/10 flex flex-col relative">
       {/* Terminal Header Bar */}
-      <div className="bg-zinc-900/90 border-b border-white/10 px-4 py-2 flex items-center justify-between text-xs text-zinc-400">
+      <div className="bg-zinc-900/90 border-b border-white/10 px-4 py-1 sm:py-2 min-h-10 flex items-center justify-between text-xs text-zinc-400">
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1.5">
             <div className="w-2.5 h-2.5 rounded-full bg-red-500/80" />
             <div className="w-2.5 h-2.5 rounded-full bg-yellow-500/80" />
             <div className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
           </div>
-          <span className="ml-2 font-mono text-zinc-300">bash — student@shqipops:~</span>
+          <span className="ml-2 font-mono text-zinc-300 max-sm:hidden">bash — student@shqipops:~</span>
         </div>
 
         {history.length > 0 && (
           <button
             disabled={isExplaining||isRunning}
             onClick={handleExplainLastCommand}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 transition-all font-medium text-xs cursor-pointer"
+            className="flex items-center gap-1.5 min-h-11 sm:min-h-0 px-2.5 py-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 transition-all font-medium text-xs cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            <span>{lang === 'sq' ? 'Spjego Komandën me AI' : 'Explain Command with AI'}</span>
+            <span>{lang === 'sq' ? 'Shpjego komandën me AI' : 'Explain Command with AI'}</span>
           </button>
         )}
       </div>
 
-      <p className="px-4 text-xs text-zinc-300">AI terminal simulator · Output is generated text, not verified command execution.</p>
+      <p className="px-4 pt-2 text-xs text-zinc-400">{lang === 'sq' ? 'Simulator me AI: rezultati është tekst i gjeneruar, komandat nuk ekzekutohen vërtet.' : 'AI terminal simulator · Output is generated text, not verified command execution.'}</p>
       {commandError&&<p role="alert" className="px-4 text-amber-300">{commandError}</p>}
       {isRunning&&<div role="status" className="px-4 text-zinc-300">Waiting for simulator confirmation… <button type="button" onClick={cancelCommand} className="underline min-h-11 px-3">Cancel command request</button></div>}
       {/* Terminal Viewport */}
-      <div className="flex-1 p-4 overflow-hidden">
+      <div className="flex-1 min-h-0 p-3 sm:p-4 overflow-hidden">
         <div ref={terminalRef} className="w-full h-full" />
       </div>
 
       {/* AI Explanation Modal */}
       {showExplainModal && (
-        <div role="dialog" aria-modal="true" aria-label="Command explanation" className="absolute inset-0 z-20 bg-zinc-950/95 backdrop-blur-md p-6 flex flex-col overflow-y-auto">
+        <div role="dialog" aria-modal="true" aria-label="Command explanation" className="absolute inset-0 z-20 bg-zinc-950/95 backdrop-blur-md p-4 sm:p-6 flex flex-col overflow-y-auto">
           <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
             <div className="flex items-center gap-2 text-emerald-400 font-semibold text-sm">
               <Sparkles className="w-4 h-4" />
@@ -200,7 +203,7 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
             </div>
             <button
               aria-label="Close command explanation" onClick={closeExplanation}
-              className="text-zinc-400 hover:text-white p-1 rounded-lg hover:bg-white/5 transition-colors cursor-pointer"
+              className="text-zinc-400 hover:text-white flex h-11 w-11 items-center justify-center rounded-lg hover:bg-white/5 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -214,7 +217,7 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
                 <p className="text-xs font-mono">{lang === 'sq' ? 'Duke analizuar komandën dhe output-in...' : 'Analyzing command & terminal output...'}</p>
               </div>
             ) : (
-              <div className="prose prose-invert prose-emerald max-w-none text-xs leading-relaxed">
+              <div className="prose prose-invert prose-emerald max-w-none text-sm leading-relaxed">
                 <ReactMarkdown>{explanation || ''}</ReactMarkdown>
               </div>
             )}

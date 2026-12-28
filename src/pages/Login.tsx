@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
-import { Terminal, Mail, Lock, ArrowRight, AlertCircle, ShieldCheck } from 'lucide-react';
+import { Terminal, Mail, Lock, ArrowRight, AlertCircle } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { apiFetch,TOKEN_KEY } from '../services/api';
-import {createSignInAttempt,SignInCancelled,safeSignInDestination} from '../services/signInAttempt';
+import {createSignInAttempt,SignInCancelled,SignInRefused,safeSignInDestination} from '../services/signInAttempt';
 
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
@@ -47,7 +47,7 @@ export default function Login() {
 
     if (!isFormValid) {
       triggerShake();
-      setError('Ju lutemi plotësoni të gjitha fushat saktësisht. / Please fill all required fields correctly.');
+      setError(t('auth.fill_fields'));
       return;
     }
 
@@ -58,7 +58,7 @@ export default function Login() {
       navigate(redirectPath,{replace:true});
     } catch(error) {
       if(error instanceof SignInCancelled || !mounted.current)return;
-      triggerShake();setError(error instanceof Error?error.message:'Sign-in could not be confirmed. Please try again.');
+      triggerShake();setError(error instanceof SignInRefused?t(`auth.error.${error.status}`):error instanceof Error?error.message:'Sign-in could not be confirmed. Please try again.');
     }
   };
 
@@ -105,6 +105,7 @@ export default function Login() {
               </div>
               <input
                 id="login-email"
+                autoComplete="email"
                 type="email"
                 required
                 value={email}
@@ -122,7 +123,7 @@ export default function Login() {
               />
             </div>
             {touchedEmail && !isEmailValid && email.length > 0 && (
-              <p className="text-[11px] text-red-400 ml-1 mt-1 font-mono">Format jo i saktë i email-it (shembull: emer@domain.com)</p>
+              <p className="text-[11px] text-red-400 ml-1 mt-1 font-mono">{t('auth.invalid_email')}</p>
             )}
           </div>
 
@@ -137,6 +138,7 @@ export default function Login() {
               </div>
               <input
                 id="login-password"
+                autoComplete="current-password"
                 type="password"
                 required
                 value={password}
@@ -153,6 +155,7 @@ export default function Login() {
                 placeholder="••••••••"
               />
             </div>
+            <p className="text-right"><Link to="/forgot-password" className="inline-block py-2 text-sm text-emerald-400 hover:text-emerald-300">{t('auth.forgot')}</Link></p>
           </div>
 
           {/* Submit Button */}
@@ -169,7 +172,7 @@ export default function Login() {
             {isLoading ? (
               <div className="flex items-center gap-2">
                 <div className="w-5 h-5 border-2 border-zinc-950 border-t-transparent rounded-full animate-spin" />
-                <span>Ju lutemi prisni...</span>
+                <span>{t('auth.wait')}</span>
               </div>
             ) : (
               <>
