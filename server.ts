@@ -154,6 +154,15 @@ try {
 try {
   db.exec("ALTER TABLE chat_history ADD COLUMN session_id TEXT");
 } catch (e) {}
+// Every query below filters by these columns. Without the indexes each one reads its whole
+// table, so pages slow down as accounts are added.
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_users_lower_email ON users(lower(email));
+  CREATE INDEX IF NOT EXISTS idx_submissions_user ON submissions(user_id, module_id);
+  CREATE INDEX IF NOT EXISTS idx_chat_sessions_user ON chat_sessions(user_id, module_id);
+  CREATE INDEX IF NOT EXISTS idx_chat_history_user ON chat_history(user_id, module_id, session_id);
+  CREATE INDEX IF NOT EXISTS idx_progress_completed ON progress(user_id) WHERE completed = 1;
+`);
 // Stripe setup
 let stripeClient: Stripe | null = null;
 function getStripe() {
@@ -222,7 +231,7 @@ const adminOnly = (req: any, res: any, next: any) => {
 };
 
 // API Routes
-app.post('/api/auth/register', authRateLimit, (req, res) => {
+app.post('/api/auth/register', authRateLimit, async (req, res) => {
   const { password } = req.body;
   if (typeof req.body.name !== 'string' || typeof req.body.email !== 'string' || typeof password !== 'string' || !req.body.name.trim() || !req.body.email.trim() || !password) {
     return res.status(400).json({ error: 'Name, email, and password are required' });
@@ -239,7 +248,7 @@ app.post('/api/auth/register', authRateLimit, (req, res) => {
   }
 
   try {
-    const hashedPassword = bcrypt.hashSync(password, 10);
+    const hashedPassword = await bcrypt.hash(password, 10);
     const role = 'student';
     const stmt = db.prepare('INSERT INTO users (name, email, password, role, is_contributor) VALUES (?, ?, ?, ?, ?)');
     const info = stmt.run(name, email, hashedPassword, role, 0);
@@ -256,12 +265,16 @@ app.post('/api/auth/register', authRateLimit, (req, res) => {
     console.log(`Registration successful for: ${email}, ID: ${userId}, role: ${role}`);
     res.json({ success: true, token, user: { id: userId, name, email, role, is_contributor: 0 } });
   } catch (err: any) {
+    // The same email can be registered twice at once, because hashing gives way to other requests.
+    if (err?.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      return res.status(409).json({ error: 'An account with this email already exists' });
+    }
     console.error(`Registration failed for: ${email}`, err);
     res.status(500).json({ error: 'Registration failed' });
   }
 });
 
-app.post('/api/auth/login', authRateLimit, (req, res) => {
+app.post('/api/auth/login', authRateLimit, async (req, res) => {
   const { email, password } = req.body;
   
   if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
@@ -269,7 +282,7 @@ app.post('/api/auth/login', authRateLimit, (req, res) => {
   }
 
   const user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email.trim().toLowerCase()) as any;
-  const passwordOk = bcrypt.compareSync(password, user?.password || DUMMY_PASSWORD_HASH);
+  const passwordOk = await bcrypt.compare(password, user?.password || DUMMY_PASSWORD_HASH);
   if (!user || !passwordOk) {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
@@ -448,16 +461,29 @@ app.get('/api/payments/:sessionId', authenticate, (req: any, res) => {
 });
 
 // System Health Check (Regression Test Endpoint)
+// Ranking reads every completed module, so the result is kept for a minute.
+const LEADERBOARD_TTL_MS = 60 * 1000;
+let leaderboardCache: { rows: unknown[]; expiresAt: number } | null = null;
 app.get('/api/leaderboard', (req, res) => {
-  const leaderboard = db.prepare(`
-    SELECT u.name, COUNT(p.module_id) as completed_count
-    FROM users u
-    LEFT JOIN progress p ON u.id = p.user_id AND p.completed = 1
-    GROUP BY u.id
-    ORDER BY completed_count DESC
-    LIMIT 5
-  `).all();
-  res.json({ leaderboard });
+  if (!leaderboardCache || leaderboardCache.expiresAt <= Date.now()) {
+    const rows = db.prepare(`
+      SELECT u.name, top.completed_count
+      FROM (
+        SELECT user_id, COUNT(*) AS completed_count FROM progress
+        WHERE completed = 1 GROUP BY user_id ORDER BY completed_count DESC LIMIT 5
+      ) top
+      JOIN users u ON u.id = top.user_id
+      ORDER BY top.completed_count DESC
+    `).all();
+    if (rows.length < 5) {
+      rows.push(...db.prepare(`
+        SELECT name, 0 AS completed_count FROM users
+        WHERE id NOT IN (SELECT user_id FROM progress WHERE completed = 1) LIMIT ?
+      `).all(5 - rows.length));
+    }
+    leaderboardCache = { rows, expiresAt: Date.now() + LEADERBOARD_TTL_MS };
+  }
+  res.json({ leaderboard: leaderboardCache.rows });
 });
 
 // Liveness check for the hosting platform: only whether the app can use its database.
