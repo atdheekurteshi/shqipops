@@ -11,6 +11,7 @@
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "test:security": "npm run build && node --test tests/security.test.mjs",
+    "test:scale": "npm run build && node --test tests/scale.test.mjs",
     "test:payments": "esbuild server.ts --bundle --platform=node --format=cjs --packages=external --alias:stripe=./tests/payment-stripe-stub.mjs --outfile=.test-build/payment-server.cjs && esbuild src/services/paymentStatus.ts --bundle --platform=node --format=esm --outfile=.test-build/paymentStatus.mjs && esbuild server/paymentPolicy.ts --bundle --platform=node --format=esm --outfile=.test-build/paymentPolicy.mjs && node --test tests/payment-receipts.test.mjs",
     "test:ai-budget": "esbuild server.ts --bundle --platform=node --format=cjs --packages=external --alias:@google/genai=./tests/ai-provider-stub.mjs --outfile=.test-build/ai-server.cjs && esbuild server/aiBudget.ts --bundle --platform=node --format=esm --outfile=.test-build/aiBudget.mjs && node --test tests/ai-budget.test.mjs",
     "test:checkout-lifecycle": "esbuild src/services/checkoutLifecycle.ts --bundle --platform=node --format=esm --outfile=.test-build/checkoutLifecycle.mjs && node --test tests/checkout-lifecycle.test.mjs",
