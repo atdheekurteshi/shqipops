@@ -3,7 +3,7 @@ import { Terminal, LogOut, Globe, Flame, Home, LayoutDashboard, ClipboardCheck, 
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useIsPhone } from '../hooks/useIsPhone';
-import { Initials } from './Initials';
+import { KosovoDevOpsAvatar } from './KosovoDevOpsAvatar';
 
 export default function Navbar() {
   const navigate = useNavigate();
@@ -28,30 +28,31 @@ export default function Navbar() {
     { to: '/account', label: t('nav.account_short'), title: t('nav.account'), Icon: UserRound },
   ];
 
+  // The bar and the phone tabs are siblings: a backdrop blur on the parent would pin the tabs to it instead of the screen.
   return (
     <nav aria-label={t('nav.menu')}>
-      <div className="fixed z-50 bg-zinc-950 border-white/10 inset-x-0 top-0 border-b pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto max-w-5xl px-4 h-14 flex items-center justify-between">
+      <div className="fixed z-50 backdrop-blur-xl bg-zinc-900/80 border-white/10 shadow-2xl inset-x-0 top-0 border-b pt-[env(safe-area-inset-top)] sm:inset-x-auto sm:top-4 sm:left-1/2 sm:-translate-x-1/2 sm:w-[calc(100%-2rem)] sm:max-w-5xl sm:border sm:rounded-full sm:pt-0">
+        <div className="px-4 sm:px-6 h-14 flex items-center justify-between">
           <Link to="/" aria-label="ShqipOps" className="flex min-h-11 items-center gap-2 text-emerald-400 hover:text-emerald-300 transition-colors group">
-            <Terminal className="w-5 h-5" />
+            <Terminal className="w-5 h-5 group-hover:rotate-12 transition-transform" />
             <span className="font-mono font-bold text-base tracking-tight text-white max-[359px]:hidden">ShqipOps</span>
           </Link>
 
           <div className="flex items-center gap-2.5 sm:gap-5">
             <button
               onClick={toggleLang}
-              className="flex items-center gap-1.5 text-sm text-zinc-300 hover:text-white transition-colors px-2 min-h-11 sm:min-h-[36px]"
+              className="flex items-center gap-1.5 text-xs font-mono text-zinc-300 hover:text-white transition-colors bg-zinc-800/60 px-3 rounded-full border border-white/5 hover:border-white/10 min-h-11 sm:min-h-[36px]"
               aria-label="Toggle language"
             >
-              <Globe className="w-4 h-4" />
+              <Globe className="w-3.5 h-3.5 text-emerald-400" />
               {lang === 'en' ? 'EN' : 'AL'}
             </button>
 
             {user ? (
               <>
                 {(user.current_streak ?? 0) > 0 && (
-                  <div title={t('dashboard.streak')} className="flex items-center gap-1.5 text-amber-400 text-sm font-semibold">
-                    <Flame className="w-3.5 h-3.5" />
+                  <div title={t('dashboard.streak')} className="flex items-center gap-1.5 px-2.5 py-1 bg-orange-500/10 border border-orange-500/20 rounded-full text-orange-400 text-xs font-bold">
+                    <Flame className="w-3.5 h-3.5 fill-orange-500" />
                     {user.current_streak}
                   </div>
                 )}
@@ -66,9 +67,9 @@ export default function Navbar() {
                         {t('nav.instructor')}
                       </Link>
                     )}
-                    <Link to="/account" title={t('nav.account')} aria-label={t('nav.account')} className="flex items-center gap-2">
-                      <Initials name={user.name} />
-                      <span className="text-sm text-zinc-400 hidden lg:inline-block truncate max-w-[100px]">{user.name}</span>
+                    <Link to="/account" title={t('nav.account')} className="flex items-center gap-2">
+                      <KosovoDevOpsAvatar size="sm" name={user.name} role="Kosovo DevOps Engineer" />
+                      <span className="text-xs font-mono text-zinc-400 hidden lg:inline-block truncate max-w-[100px]">{user.name}</span>
                     </Link>
                   </>
                 )}
@@ -90,7 +91,7 @@ export default function Navbar() {
                 </Link>
                 <Link
                   to="/register"
-                  className="flex min-h-11 sm:min-h-9 items-center px-4 text-sm font-semibold whitespace-nowrap bg-emerald-500 text-zinc-950 rounded-lg hover:bg-emerald-400 transition-colors"
+                  className="flex min-h-11 sm:min-h-9 items-center px-4 text-sm font-semibold whitespace-nowrap bg-white text-zinc-950 rounded-full hover:bg-zinc-200 transition-colors shadow-md"
                 >
                   {t('nav.start')}
                 </Link>
@@ -101,7 +102,7 @@ export default function Navbar() {
       </div>
 
       {user && isPhone && (
-        <div className="phone-tabs fixed inset-x-0 bottom-0 z-40 flex border-t border-white/10 bg-zinc-900 pb-[env(safe-area-inset-bottom)]">
+        <div className="phone-tabs fixed inset-x-0 bottom-0 z-40 flex border-t border-white/10 bg-zinc-900/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]">
           {tabs.map(({ to, label, title, Icon }) => (
             <NavLink
               key={to}

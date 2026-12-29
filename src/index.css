@@ -5,23 +5,6 @@
 @theme {
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, monospace;
-
-  /* Flat, quiet look: a softer green than Tailwind's, greys that lean towards it, small corners. */
-  --color-emerald-50: #eef7f0;
-  --color-emerald-200: #c3dfcb;
-  --color-emerald-300: #a3cfb0;
-  --color-emerald-400: #84bf96;
-  --color-emerald-500: #68ab7d;
-  --color-emerald-600: #4d8c62;
-  --color-emerald-900: #1f3d2a;
-  --color-emerald-950: #14261b;
-  --color-zinc-700: #3b423d;
-  --color-zinc-800: #272d29;
-  --color-zinc-900: #1a1f1c;
-  --color-zinc-950: #111412;
-  --radius-xl: 0.375rem;
-  --radius-2xl: 0.5rem;
-  --radius-3xl: 0.625rem;
 }
 
 @layer utilities {
@@ -38,11 +21,15 @@
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
     background: rgba(255, 255, 255, 0.2);
   }
+  
+  .text-gradient {
+    @apply text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-cyan-400 to-blue-500;
+  }
 }
 
 /* A utility rather than a plain class, so that variants such as sm:glass-panel work. */
 @utility glass-panel {
-  @apply bg-zinc-900 border border-white/10;
+  @apply bg-zinc-900/40 backdrop-blur-xl border border-white/10 shadow-2xl;
 }
 
 /* iPhones zoom the page in when a focused field has text smaller than 16px. */
@@ -71,3 +58,11 @@ body:has(.phone-tabs) footer {
   }
 }
 
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}

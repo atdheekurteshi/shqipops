@@ -32,7 +32,7 @@ function Markdown({ children }: { children: string }) {
 }
 
 function Label({ children }: { children: string }) {
-  return <h5 className="mb-1 text-xs font-bold text-zinc-400">{children}</h5>;
+  return <h5 className="mb-1 text-xs font-bold uppercase tracking-wider text-zinc-400">{children}</h5>;
 }
 
 interface LessonPanelProps {

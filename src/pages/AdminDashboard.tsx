@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState, useRef } from 'react';
-import { CheckCircle2, XCircle, Clock, Github, ExternalLink, Loader2, Search } from 'lucide-react';
+import { CheckCircle2, XCircle, Clock, Github, ExternalLink, Loader2, Search, Sparkles } from 'lucide-react';
 import { apiFetch } from '../services/api';
 
 export default function AdminDashboard() {
@@ -149,14 +149,14 @@ export default function AdminDashboard() {
                   </div>
                   
                   <div className="flex items-center gap-2">
-                    <div className={`px-3 py-1 rounded-full text-xs font-bold  border ${
+                    <div className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-widest border ${
                       sub.status === 'approved' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' :
                       sub.status === 'rejected' ? 'bg-red-500/10 text-red-400 border-red-500/20' :
                       'bg-amber-500/10 text-amber-400 border-amber-500/20'
                     }`}>
                       {sub.status}
                     </div>
-                    <div className="px-3 py-1 bg-zinc-800 rounded-full text-xs text-zinc-400 border border-white/5">
+                    <div className="px-3 py-1 bg-zinc-800 rounded-full text-xs text-zinc-400 border border-white/5 uppercase tracking-widest">
                       {sub.module_id}
                     </div>
                   </div>
@@ -165,19 +165,19 @@ export default function AdminDashboard() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-8 mb-6 sm:mb-8">
                   <div className="space-y-4">
                     <div>
-                      <label className="text-xs text-zinc-400 block mb-1">GitHub Repository</label>
+                      <label className="text-xs uppercase tracking-wider text-zinc-400 block mb-1">GitHub Repository</label>
                       <a href={sub.github_url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 min-h-11 text-emerald-400 hover:text-emerald-300 transition-colors text-sm break-all font-mono">
                         <ExternalLink className="w-3 h-3 shrink-0" /> {sub.github_url}
                       </a>
                     </div>
                     <div>
-                      <label className="text-xs text-zinc-400 block mb-1">Student Explanation</label>
+                      <label className="text-xs uppercase tracking-wider text-zinc-400 block mb-1">Student Explanation</label>
                       <p className="text-zinc-300 text-sm italic">"{sub.explanation}"</p>
                     </div>
                   </div>
                   
                   <div>
-                    <label className="text-xs text-zinc-400 block mb-2">Terminal History Excerpt</label>
+                    <label className="text-xs uppercase tracking-wider text-zinc-400 block mb-2">Terminal History Excerpt</label>
                     <div className="bg-zinc-950 rounded-xl p-4 border border-white/5 font-mono text-xs text-emerald-400/80 max-h-32 overflow-y-auto custom-scrollbar">
                       <pre className="whitespace-pre-wrap">{sub.terminal_output || "No terminal session recorded."}</pre>
                     </div>
@@ -197,14 +197,14 @@ export default function AdminDashboard() {
                 {reviewingId === sub.id && (
                   <div className="bg-zinc-900/50 rounded-2xl p-4 sm:p-6 border border-white/5 animate-in fade-in slide-in-from-top-2">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-                      <label className="text-xs text-zinc-400 block font-bold">Internal Review Note / Student Feedback</label>
+                      <label className="text-xs uppercase tracking-wider text-zinc-400 block font-bold">Internal Review Note / Student Feedback</label>
                       <button
                         type="button"
                         onClick={() => handleAiAutoGrade(sub)}
                         disabled={isReviewSaving||isAutoGrading === sub.id}
                         className="min-h-11 justify-center px-3 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
                       >
-                        {isAutoGrading === sub.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                        {isAutoGrading === sub.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
                         <span>Auto-Draft Feedback with AI</span>
                       </button>
                     </div>
@@ -243,7 +243,7 @@ export default function AdminDashboard() {
 
                 {sub.status !== 'submitted' && sub.admin_feedback && (
                   <div className="bg-zinc-900/30 rounded-2xl p-6 border border-white/5">
-                    <label className="text-xs text-zinc-400 block mb-2 font-bold">Stored Instructor Review</label>
+                    <label className="text-xs uppercase tracking-wider text-zinc-400 block mb-2 font-bold">Stored Instructor Review</label>
                     <p className="text-zinc-400 text-sm italic">"{sub.admin_feedback}"</p>
                   </div>
                 )}
