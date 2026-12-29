@@ -8,7 +8,7 @@ export default function Legal({ page }: { page: LegalPage }) {
   return (
     <article className="max-w-3xl mx-auto px-4 py-12 text-zinc-300 leading-relaxed">
       <h1 className="text-3xl sm:text-4xl font-bold text-white tracking-tight mb-3">{document.title}</h1>
-      <p className="text-sm text-zinc-500 mb-6">{t('legal.updated')} {LEGAL_UPDATED}</p>
+      <p className="text-sm text-zinc-400 mb-6">{t('legal.updated')} {LEGAL_UPDATED}</p>
       {!operatorComplete && <p role="note" className="mb-8 p-4 border border-amber-400 text-amber-200 rounded-xl">{t('legal.draft')}</p>}
       <p className="mb-10">{document.intro}</p>
       {document.sections.map(section => (

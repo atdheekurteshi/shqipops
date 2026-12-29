@@ -102,7 +102,7 @@ export default function Register() {
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           {/* Full Name */}
           <div className="space-y-1">
-            <label htmlFor="reg-name" className="block text-xs text-zinc-400 ml-1">
+            <label htmlFor="reg-name" className="block text-sm text-zinc-300">
               {t('auth.name')}
             </label>
             <div className="relative group">
@@ -120,7 +120,7 @@ export default function Register() {
                   setName(e.target.value);
                   if (error) setError('');
                 }}
-                className={`w-full bg-zinc-950/60 border rounded-2xl pl-11 pr-4 py-3 text-white text-sm focus:outline-none transition-all placeholder:text-zinc-600 ${
+                className={`w-full bg-zinc-950/60 border rounded-2xl pl-11 pr-4 py-3 text-white text-sm focus:outline-none transition-all placeholder:text-zinc-500 ${
                   touchedName && !isNameValid
                     ? 'border-red-500/70 focus:border-red-500 bg-red-950/10'
                     : 'border-white/10 focus:border-emerald-500'
@@ -132,7 +132,7 @@ export default function Register() {
 
           {/* Email */}
           <div className="space-y-1">
-            <label htmlFor="reg-email" className="block text-xs text-zinc-400 ml-1">
+            <label htmlFor="reg-email" className="block text-sm text-zinc-300">
               {t('auth.email')}
             </label>
             <div className="relative group">
@@ -150,7 +150,7 @@ export default function Register() {
                   setEmail(e.target.value);
                   if (error) setError('');
                 }}
-                className={`w-full bg-zinc-950/60 border rounded-2xl pl-11 pr-4 py-3 text-white text-sm focus:outline-none transition-all placeholder:text-zinc-600 ${
+                className={`w-full bg-zinc-950/60 border rounded-2xl pl-11 pr-4 py-3 text-white text-sm focus:outline-none transition-all placeholder:text-zinc-500 ${
                   touchedEmail && !isEmailValid && email.length > 0
                     ? 'border-red-500/70 focus:border-red-500 bg-red-950/10'
                     : 'border-white/10 focus:border-emerald-500'
@@ -159,13 +159,13 @@ export default function Register() {
               />
             </div>
             {touchedEmail && !isEmailValid && email.length > 0 && (
-              <p className="text-[11px] text-red-400 ml-1">{t('auth.invalid_email')}</p>
+              <p className="text-xs text-red-400 ml-1">{t('auth.invalid_email')}</p>
             )}
           </div>
 
           {/* Password */}
           <div className="space-y-1">
-            <label htmlFor="reg-password" className="block text-xs text-zinc-400 ml-1">
+            <label htmlFor="reg-password" className="block text-sm text-zinc-300">
               {t('auth.password')}
             </label>
             <div className="relative group">
@@ -183,7 +183,7 @@ export default function Register() {
                   setPassword(e.target.value);
                   if (error) setError('');
                 }}
-                className={`w-full bg-zinc-950/60 border rounded-2xl pl-11 pr-4 py-3 text-white text-sm focus:outline-none transition-all placeholder:text-zinc-600 ${
+                className={`w-full bg-zinc-950/60 border rounded-2xl pl-11 pr-4 py-3 text-white text-sm focus:outline-none transition-all placeholder:text-zinc-500 ${
                   touchedPassword && !isPasswordValid && password.length > 0
                     ? 'border-red-500/70 focus:border-red-500 bg-red-950/10'
                     : 'border-white/10 focus:border-emerald-500'
@@ -196,25 +196,25 @@ export default function Register() {
           {/* Password Requirements Checklist */}
           {password.length > 0 && (
             <div className="p-3 bg-zinc-950/60 rounded-xl border border-white/5 space-y-1.5 text-xs text-zinc-400">
-              <p className="text-[10px] uppercase text-zinc-500 mb-1">{t('auth.rules')}</p>
+              <p className="text-xs text-zinc-400 mb-1">{t('auth.rules')}</p>
               <div className="grid grid-cols-2 gap-x-2 gap-y-1">
-                <div className={`flex items-center gap-1.5 ${passLength ? 'text-emerald-400' : 'text-zinc-500'}`}>
+                <div className={`flex items-center gap-1.5 ${passLength ? 'text-emerald-400' : 'text-zinc-400'}`}>
                   <Check className={`w-3.5 h-3.5 ${passLength ? 'text-emerald-400' : 'opacity-20'}`} />
                   <span>{t('auth.rule.length')}</span>
                 </div>
-                <div className={`flex items-center gap-1.5 ${passUpper ? 'text-emerald-400' : 'text-zinc-500'}`}>
+                <div className={`flex items-center gap-1.5 ${passUpper ? 'text-emerald-400' : 'text-zinc-400'}`}>
                   <Check className={`w-3.5 h-3.5 ${passUpper ? 'text-emerald-400' : 'opacity-20'}`} />
                   <span>{t('auth.rule.upper')}</span>
                 </div>
-                <div className={`flex items-center gap-1.5 ${passLower ? 'text-emerald-400' : 'text-zinc-500'}`}>
+                <div className={`flex items-center gap-1.5 ${passLower ? 'text-emerald-400' : 'text-zinc-400'}`}>
                   <Check className={`w-3.5 h-3.5 ${passLower ? 'text-emerald-400' : 'opacity-20'}`} />
                   <span>{t('auth.rule.lower')}</span>
                 </div>
-                <div className={`flex items-center gap-1.5 ${passNum ? 'text-emerald-400' : 'text-zinc-500'}`}>
+                <div className={`flex items-center gap-1.5 ${passNum ? 'text-emerald-400' : 'text-zinc-400'}`}>
                   <Check className={`w-3.5 h-3.5 ${passNum ? 'text-emerald-400' : 'opacity-20'}`} />
                   <span>{t('auth.rule.number')}</span>
                 </div>
-                <div className={`flex items-center gap-1.5 col-span-2 ${passSpec ? 'text-emerald-400' : 'text-zinc-500'}`}>
+                <div className={`flex items-center gap-1.5 col-span-2 ${passSpec ? 'text-emerald-400' : 'text-zinc-400'}`}>
                   <Check className={`w-3.5 h-3.5 ${passSpec ? 'text-emerald-400' : 'opacity-20'}`} />
                   <span>{t('auth.rule.special')}</span>
                 </div>

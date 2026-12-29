@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
-export const fieldClass = 'w-full bg-zinc-950/60 border border-white/10 rounded-2xl px-4 py-3.5 text-white text-sm focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 placeholder:text-zinc-600';
-export const labelClass = 'block text-xs text-zinc-400 ml-1 mb-1.5';
+export const fieldClass = 'w-full bg-zinc-950/60 border border-white/10 rounded-2xl px-4 py-3.5 text-white text-sm focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 placeholder:text-zinc-500';
+export const labelClass = 'block text-sm text-zinc-300 mb-1.5';
 export const primaryButtonClass = 'w-full min-h-[48px] py-3.5 px-6 font-bold rounded-2xl bg-emerald-500 text-zinc-950 hover:bg-emerald-400 transition-colors disabled:bg-zinc-800 disabled:text-zinc-500 disabled:cursor-not-allowed';
 
 export function AuthCard({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {

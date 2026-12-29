@@ -116,7 +116,7 @@ export default function AdminDashboard() {
         </div>
         
         <div className="relative w-full md:w-80">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
           <input 
             type="text" 
             aria-label="Search student or module" placeholder="Search student or module..."
@@ -144,7 +144,7 @@ export default function AdminDashboard() {
                     </div>
                     <div>
                       <h3 className="text-white font-bold text-lg">{sub.user_name}</h3>
-                      <p className="text-zinc-500 text-xs font-mono">{sub.user_email}</p>
+                      <p className="text-zinc-400 text-xs font-mono">{sub.user_email}</p>
                     </div>
                   </div>
                   

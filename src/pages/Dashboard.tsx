@@ -265,7 +265,7 @@ export default function Dashboard() {
           </div>
           <div className="space-y-3 flex-1">
             {rankingWarning&&<p role="status">{rankingWarning}</p>}
-            {!rankingWarning&&leaderboard.length===0&&<p className="text-sm text-zinc-500">{t('dashboard.leaderboard.empty')}</p>}
+            {!rankingWarning&&leaderboard.length===0&&<p className="text-sm text-zinc-400">{t('dashboard.leaderboard.empty')}</p>}
             {leaderboard.map((entry, idx) => (
               <div key={idx} className="flex items-center gap-2.5 ">
                 <div className={`w-6 h-6 rounded-lg flex items-center justify-center text-sm font-semibold tabular-nums shrink-0 ${idx === 0 ? 'text-amber-400' : 'text-zinc-400'}`}>

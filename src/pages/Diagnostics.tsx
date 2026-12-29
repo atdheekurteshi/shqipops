@@ -54,7 +54,7 @@ export default function Diagnostics() {
               <p className="font-bold">{row.label}</p>
               <p className="text-sm text-zinc-400">{row.detail}</p>
             </div>
-            {row.state === 'ok' ? <CheckCircle2 className="w-6 h-6 text-emerald-500 shrink-0" /> : row.state === 'off' ? <MinusCircle className="w-6 h-6 text-zinc-500 shrink-0" /> : <XCircle className="w-6 h-6 text-red-500 shrink-0" />}
+            {row.state === 'ok' ? <CheckCircle2 className="w-6 h-6 text-emerald-500 shrink-0" /> : row.state === 'off' ? <MinusCircle className="w-6 h-6 text-zinc-400 shrink-0" /> : <XCircle className="w-6 h-6 text-red-500 shrink-0" />}
           </li>
         ))}
       </ul>

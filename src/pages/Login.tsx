@@ -87,7 +87,7 @@ export default function Login() {
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>
           {/* Email Field */}
           <div className="space-y-1.5">
-            <label htmlFor="login-email" className="block text-xs text-zinc-400 ml-1">
+            <label htmlFor="login-email" className="block text-sm text-zinc-300">
               {t('auth.email')}
             </label>
             <div className="relative group">
@@ -105,7 +105,7 @@ export default function Login() {
                   setEmail(e.target.value);
                   if (error) setError('');
                 }}
-                className={`w-full bg-zinc-950/60 border rounded-2xl pl-11 pr-4 py-3.5 text-white text-sm focus:outline-none transition-all placeholder:text-zinc-600 shadow-inner ${
+                className={`w-full bg-zinc-950/60 border rounded-2xl pl-11 pr-4 py-3.5 text-white text-sm focus:outline-none transition-all placeholder:text-zinc-500 shadow-inner ${
                   touchedEmail && !isEmailValid && email.length > 0
                     ? 'border-red-500/70 focus:border-red-500 focus:ring-1 focus:ring-red-500 bg-red-950/10'
                     : 'border-white/10 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500'
@@ -114,13 +114,13 @@ export default function Login() {
               />
             </div>
             {touchedEmail && !isEmailValid && email.length > 0 && (
-              <p className="text-[11px] text-red-400 ml-1 mt-1">{t('auth.invalid_email')}</p>
+              <p className="text-xs text-red-400 ml-1 mt-1">{t('auth.invalid_email')}</p>
             )}
           </div>
 
           {/* Password Field */}
           <div className="space-y-1.5">
-            <label htmlFor="login-password" className="block text-xs text-zinc-400 ml-1">
+            <label htmlFor="login-password" className="block text-sm text-zinc-300">
               {t('auth.password')}
             </label>
             <div className="relative group">
@@ -138,7 +138,7 @@ export default function Login() {
                   setPassword(e.target.value);
                   if (error) setError('');
                 }}
-                className={`w-full bg-zinc-950/60 border rounded-2xl pl-11 pr-4 py-3.5 text-white text-sm focus:outline-none transition-all placeholder:text-zinc-600 shadow-inner ${
+                className={`w-full bg-zinc-950/60 border rounded-2xl pl-11 pr-4 py-3.5 text-white text-sm focus:outline-none transition-all placeholder:text-zinc-500 shadow-inner ${
                   touchedPassword && !isPasswordValid && password.length > 0
                     ? 'border-red-500/70 focus:border-red-500 focus:ring-1 focus:ring-red-500 bg-red-950/10'
                     : 'border-white/10 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500'

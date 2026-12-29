@@ -463,7 +463,7 @@ function ModuleContent() {
                           <Award className="w-4 h-4" />
                           {lang === 'sq' ? 'Vlerësimi Automatik i AI:' : 'AI Pre-Review Score (not instructor approval):'} {aiAuditResult.score}/100
                         </span>
-                        <span className="uppercase text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
+                        <span className="text-xs px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
                           {aiAuditResult.status}
                         </span>
                       </div>
@@ -554,7 +554,7 @@ function ModuleContent() {
             {/* List of Sessions */}
             <div className="flex-1 overflow-y-auto p-3 space-y-2 custom-scrollbar">
               {!chatReady && sessions.length===0 ? <p role="status">Saved chat is loading or unavailable. Use Reload saved chat to recover.</p> : sessions.length === 0 ? (
-                <div className="text-center py-8 text-zinc-500 text-xs">
+                <div className="text-center py-8 text-zinc-400 text-xs">
                   {t('module.no_sessions')}
                 </div>
               ) : (
@@ -771,7 +771,7 @@ function ModuleContent() {
                     </span>
                   </div>
                 ) : (
-                  <span className="text-xs text-zinc-500">
+                  <span className="text-xs text-zinc-400">
                     {lang === 'sq' ? 'Përzgjidhni përgjigjet dhe klikoni dorëzo' : 'Select answers and submit to verify'}
                   </span>
                 )}
