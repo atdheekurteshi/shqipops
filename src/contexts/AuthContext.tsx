@@ -82,10 +82,8 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, adminO
   if (loading) {
     return (
       <div className="min-h-[60vh] flex flex-col items-center justify-center p-8 text-center" aria-live="polite">
-        <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center animate-pulse mb-4 shadow-[0_0_20px_rgba(16,185,129,0.2)]">
-          <div className="w-6 h-6 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin" />
-        </div>
-        <p className="text-zinc-400 text-sm font-mono tracking-wider">Verifying Zero-Trust Session...</p>
+        <div className="mb-3 w-6 h-6 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin" />
+        <p className="text-sm text-zinc-400">{document.documentElement.lang === 'sq' ? 'Po hapet llogaria…' : 'Opening your account…'}</p>
       </div>
     );
   }

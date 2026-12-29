@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
-import { Terminal, Mail, Lock, ArrowRight, AlertCircle } from 'lucide-react';
+import { Mail, Lock, ArrowRight, AlertCircle } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
@@ -63,24 +63,15 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-8rem)] flex items-center justify-center px-4 py-6 sm:py-8 relative overflow-hidden">
-      {/* Background Glow */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[550px] bg-emerald-500/10 rounded-full blur-[140px] pointer-events-none" />
-
+    <div className="min-h-[calc(100vh-8rem)] flex items-center justify-center px-4 py-6 sm:py-8">
       <div
-        className={`w-full max-w-md backdrop-blur-2xl bg-zinc-900/70 border border-white/10 rounded-3xl p-8 sm:p-10 relative z-10 shadow-2xl transition-all ${
+        className={`w-full max-w-md bg-zinc-900 border border-white/10 rounded-3xl p-5 sm:p-8 transition-all ${
           shake ? 'animate-[shake_0.4s_ease-in-out]' : ''
         }`}
       >
-        <div className="flex justify-center mb-6">
-          <div className="w-16 h-16 bg-gradient-to-br from-emerald-500/20 to-cyan-500/20 rounded-2xl flex items-center justify-center border border-emerald-500/30 shadow-[0_0_30px_rgba(16,185,129,0.25)]">
-            <Terminal className="w-8 h-8 text-emerald-400" />
-          </div>
-        </div>
-
-        <div className="text-center mb-8">
+        <div className="mb-6">
           <h2 className="text-3xl font-bold text-white tracking-tight mb-2">{t('nav.login')}</h2>
-          <p className="text-zinc-400 text-sm font-light">{t('auth.login_subtitle')}</p>
+          <p className="text-zinc-400 text-sm">{t('auth.login_subtitle')}</p>
         </div>
 
         {/* Accessible Error Container */}
@@ -96,7 +87,7 @@ export default function Login() {
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>
           {/* Email Field */}
           <div className="space-y-1.5">
-            <label htmlFor="login-email" className="block text-xs font-mono uppercase tracking-wider text-zinc-400 ml-1">
+            <label htmlFor="login-email" className="block text-xs text-zinc-400 ml-1">
               {t('auth.email')}
             </label>
             <div className="relative group">
@@ -123,13 +114,13 @@ export default function Login() {
               />
             </div>
             {touchedEmail && !isEmailValid && email.length > 0 && (
-              <p className="text-[11px] text-red-400 ml-1 mt-1 font-mono">{t('auth.invalid_email')}</p>
+              <p className="text-[11px] text-red-400 ml-1 mt-1">{t('auth.invalid_email')}</p>
             )}
           </div>
 
           {/* Password Field */}
           <div className="space-y-1.5">
-            <label htmlFor="login-password" className="block text-xs font-mono uppercase tracking-wider text-zinc-400 ml-1">
+            <label htmlFor="login-password" className="block text-xs text-zinc-400 ml-1">
               {t('auth.password')}
             </label>
             <div className="relative group">
@@ -165,7 +156,7 @@ export default function Login() {
             disabled={isLoading || !isFormValid}
             className={`group w-full py-4 font-bold rounded-2xl transition-all duration-300 mt-6 flex items-center justify-center gap-2 text-base shadow-xl min-h-[48px] ${
               isFormValid && !isLoading
-                ? 'bg-white text-zinc-950 hover:bg-zinc-200 hover:scale-[1.02] shadow-[0_0_25px_rgba(255,255,255,0.2)] cursor-pointer'
+                ? 'bg-white text-zinc-950 hover:bg-zinc-200 cursor-pointer'
                 : 'bg-zinc-800 text-zinc-500 cursor-not-allowed opacity-60 border border-white/5'
             }`}
           >

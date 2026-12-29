@@ -3,7 +3,7 @@ import {createDashboardLoader} from '../services/dashboardState';
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { CURRICULUM } from '../constants';
-import { CheckCircle2, Heart, PlayCircle, Sparkles, Award, Download, Zap, Compass, Loader2 } from 'lucide-react';
+import { CheckCircle2, Heart, PlayCircle, Award, Download, Zap, Loader2 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import confetti from 'canvas-confetti';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -12,7 +12,7 @@ import { createCheckoutLifecycle } from '../services/checkoutLifecycle';
 import { TOKEN_KEY } from '../services/api';
 import { DashboardSkeleton } from '../components/SkeletonLoader';
 import { weekLabel } from '../services/weekLabel';
-import { KosovoDevOpsAvatar } from '../components/KosovoDevOpsAvatar';
+import { Initials } from '../components/Initials';
 
 export default function Dashboard() {
   const [user, setUser] = useState<any>(null);
@@ -112,7 +112,7 @@ export default function Dashboard() {
   return (
     <div className="max-w-5xl mx-auto px-4 py-5 sm:py-8 relative">
       {dashboardError && <div role="alert" className="p-4 mb-4 border border-amber-400/60 rounded-xl text-sm"><p>{dashboardError}</p></div>}
-      {loading&&<p role="status" className="mb-4 text-sm text-zinc-400">{lang==='sq'?'Po rifreskohen të dhënat…':'Refreshing confirmed dashboard data…'}</p>}
+      {loading&&<p role="status" className="mb-4 text-sm text-zinc-400">{lang==='sq'?'Po rifreskohen të dhënat…':'Refreshing your data…'}</p>}
       {dashboardError && reloadButton}
       {paymentChecking && <p role="status">Checking payment confirmation...</p>}
       {(paymentChecking||checkoutBusy)&&<button className="min-h-[44px] p-3 underline" onClick={()=>paymentActions.current?.cancel(true)}>Stop waiting for payment response</button>}
@@ -120,11 +120,10 @@ export default function Dashboard() {
         {searchParams.get('session_id') && <button disabled={paymentChecking||checkoutBusy} onClick={verifyReturnedPayment} className="underline">Check payment again</button>}
       </div>}
       {showCertificate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm print:bg-white print:p-0">
-          <div className="bg-zinc-900 border border-emerald-500/30 rounded-2xl p-6 sm:p-12 max-w-3xl w-full max-h-full overflow-y-auto print:max-h-none print:overflow-visible shadow-[0_0_50px_rgba(16,185,129,0.15)] text-center relative print:bg-white print:border-none print:shadow-none print:text-black">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 print:bg-white print:p-0">
+          <div className="bg-zinc-900 border border-emerald-500/30 rounded-2xl p-6 sm:p-12 max-w-3xl w-full max-h-full overflow-y-auto print:max-h-none print:overflow-visible text-center relative print:bg-white print:border-none print:shadow-none print:text-black">
             <button onClick={() => setShowCertificate(false)} aria-label={lang === 'sq' ? 'Mbyll' : 'Close'} className="absolute top-2 right-2 w-11 h-11 text-zinc-400 hover:text-white print:hidden">✕</button>
             
-            <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-emerald-500 to-cyan-500" />
             
             <div className="w-16 h-16 sm:w-24 sm:h-24 bg-emerald-500/10 rounded-full flex items-center justify-center mx-auto mb-4 sm:mb-8 border border-emerald-500/20 print:border-emerald-500 print:bg-emerald-50">
               <Award className="w-8 h-8 sm:w-12 sm:h-12 text-emerald-500" />
@@ -144,19 +143,19 @@ export default function Dashboard() {
                 <div className="border-b border-white/20 pb-2 mb-2 sm:w-48 print:border-gray-400">
                   <span className="font-mono text-emerald-400 print:text-emerald-600">{new Date().toLocaleDateString()}</span>
                 </div>
-                <p className="text-xs sm:text-sm text-zinc-400 uppercase tracking-wider sm:tracking-widest print:text-gray-500">{t('dashboard.certificate.date')}</p>
+                <p className="text-xs sm:text-sm text-zinc-400 print:text-gray-500">{t('dashboard.certificate.date')}</p>
               </div>
               <div className="text-right">
                 <div className="border-b border-white/20 pb-2 mb-2 sm:w-48 print:border-gray-400">
                   <span className="font-serif italic text-xl text-white print:text-black">Atdhe Kurteshi</span>
                 </div>
-                <p className="text-xs sm:text-sm text-zinc-400 uppercase tracking-wider sm:tracking-widest print:text-gray-500">{t('dashboard.certificate.instructor')}</p>
+                <p className="text-xs sm:text-sm text-zinc-400 print:text-gray-500">{t('dashboard.certificate.instructor')}</p>
               </div>
             </div>
 
             <button 
               onClick={handlePrintCertificate}
-              className="mt-8 sm:mt-12 min-h-12 px-8 py-3 bg-emerald-500 text-zinc-950 font-bold rounded-xl hover:bg-emerald-400 transition-all shadow-lg print:hidden flex items-center gap-2 mx-auto"
+              className="mt-8 sm:mt-12 min-h-12 px-8 py-3 bg-emerald-500 text-zinc-950 font-bold rounded-xl hover:bg-emerald-400 transition-all print:hidden flex items-center gap-2 mx-auto"
             >
               <Download className="w-5 h-5" />
               {t('dashboard.certificate.download')}
@@ -166,22 +165,15 @@ export default function Dashboard() {
       )}
 
       {showSuccessModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-zinc-900 border border-amber-500/30 rounded-2xl p-8 max-w-md w-full shadow-[0_0_50px_rgba(245,158,11,0.15)] text-center animate-in fade-in zoom-in duration-300">
-            <div className="w-16 h-16 bg-amber-500/20 rounded-full flex items-center justify-center mx-auto mb-6">
-              <Heart className="w-8 h-8 text-amber-400 fill-amber-400 animate-pulse" />
-            </div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+          <div className="bg-zinc-900 border border-amber-500/30 rounded-2xl p-8 max-w-md w-full text-center">
             <h2 className="text-2xl font-bold text-white mb-2">{t('dashboard.thanks')}</h2>
-            <p className="text-zinc-300 mb-6">
-              Thank you for your generous contribution. Your support keeps ShqipOps running and accessible to everyone.
-              <br/><br/>
-              You have officially unlocked <strong className="text-amber-400">PRO Status</strong>!
-            </p>
+            <p className="text-zinc-300 mb-6">{t('dashboard.thanks_text')}</p>
             <button
               onClick={closeSuccessModal}
-              className="w-full py-3 bg-gradient-to-r from-amber-500 to-orange-500 text-white font-bold rounded-xl hover:from-amber-400 hover:to-orange-400 transition-all shadow-lg"
+              className="w-full py-3 bg-amber-500 text-zinc-950 font-bold rounded-xl hover:bg-amber-400 transition-all"
             >
-              Continue to Dashboard
+              {t('dashboard.thanks_continue')}
             </button>
           </div>
         </div>
@@ -192,7 +184,7 @@ export default function Dashboard() {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-1 sm:mb-2">
             <h1 className="text-2xl sm:text-4xl font-bold tracking-tight break-words min-w-0">{t('dashboard.welcome')}, {user?.name}</h1>
             {user?.is_contributor ? (
-              <span className="px-3 py-1 bg-gradient-to-r from-amber-500/20 to-orange-500/20 border border-amber-500/30 text-amber-400 text-xs font-bold uppercase tracking-wider rounded-full flex items-center gap-1.5 shadow-[0_0_15px_rgba(245,158,11,0.15)]">
+              <span className="px-3 py-1 bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs font-bold rounded-full flex items-center gap-1.5">
                 <Heart className="w-3 h-3 fill-amber-500" />
                 {t('nav.pro')}
               </span>
@@ -205,7 +197,7 @@ export default function Dashboard() {
           <button 
             disabled={checkoutBusy||paymentChecking}
             onClick={handleContribute}
-            className="group hidden sm:flex min-h-11 items-center gap-2 px-5 py-2.5 bg-zinc-900/80 backdrop-blur-sm border border-white/10 rounded-xl hover:bg-zinc-800 hover:border-rose-500/30 transition-all duration-300 text-sm font-medium shadow-lg"
+            className="group hidden sm:flex min-h-11 items-center gap-2 px-5 py-2.5 bg-zinc-900/80 border border-white/10 rounded-xl hover:bg-zinc-800 hover:border-rose-500/30 transition-all duration-300 text-sm font-medium"
           >
             <Heart className="w-4 h-4 text-rose-400 group-hover:fill-rose-400 transition-colors" />
             {t('dashboard.support')}
@@ -215,23 +207,21 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-3 sm:gap-6 mb-8 sm:mb-12">
         <div className="lg:col-span-2 glass-panel rounded-3xl p-5 sm:p-8 relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/5 rounded-full blur-3xl" />
           <div className="relative z-10">
             <div className="flex justify-between items-end gap-3 mb-4 sm:mb-6">
               <div>
-                <div className="text-xs sm:text-sm font-medium text-zinc-400 mb-1 uppercase tracking-wider font-mono">{t('dashboard.progress')}</div>
+                <div className="text-xs sm:text-sm text-zinc-400 mb-1">{t('dashboard.progress')}</div>
                 <div className="text-4xl sm:text-5xl font-bold tracking-tighter">{progressPercent}%</div>
               </div>
-              <div className="text-sm font-mono text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20 whitespace-nowrap shrink-0">
+              <div className="text-sm text-zinc-300 whitespace-nowrap shrink-0">
                 {completedCount} / {totalModules} {t('dashboard.modules')}
               </div>
             </div>
-            <div className="w-full h-4 bg-zinc-950/50 rounded-full overflow-hidden border border-white/5 p-0.5 mb-5 sm:mb-6" role="progressbar" aria-label={t('dashboard.progress')} aria-valuenow={progressPercent} aria-valuemin={0} aria-valuemax={100}>
+            <div className="w-full h-2 bg-zinc-950 rounded-full overflow-hidden border border-white/5 mb-5 sm:mb-6" role="progressbar" aria-label={t('dashboard.progress')} aria-valuenow={progressPercent} aria-valuemin={0} aria-valuemax={100}>
               <div 
-                className="h-full bg-gradient-to-r from-emerald-500 to-cyan-500 rounded-full transition-all duration-1000 ease-out relative overflow-hidden"
+                className="h-full bg-emerald-500 rounded-full transition-all"
                 style={{ width: `${progressPercent}%` }}
               >
-                <div className="absolute inset-0 bg-[linear-gradient(45deg,transparent_25%,rgba(255,255,255,0.2)_50%,transparent_75%,transparent_100%)] bg-[length:20px_20px] animate-[shimmer_2s_linear_infinite]" />
               </div>
             </div>
             
@@ -259,12 +249,12 @@ export default function Dashboard() {
 
         {/* Streak Display */}
         <div className="glass-panel rounded-3xl px-5 py-3 sm:p-6 flex sm:flex-col items-center sm:justify-center gap-4 sm:text-center">
-          <div className="w-11 h-11 sm:w-16 sm:h-16 shrink-0 rounded-2xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center">
-            <Zap className="w-5 h-5 sm:w-8 sm:h-8 text-orange-500 fill-orange-500/20" />
+          <div className="shrink-0 flex items-center justify-center">
+            <Zap className="w-5 h-5 sm:w-8 sm:h-8 text-amber-400" />
           </div>
           <div>
             <div className="text-xl sm:text-3xl font-bold text-white sm:mb-1">{streak} {t(streak === 1 ? 'dashboard.streak_day' : 'dashboard.streak_days')}</div>
-            <div className="text-xs font-mono text-zinc-400 uppercase tracking-wider">{t('dashboard.streak')}</div>
+            <div className="text-xs text-zinc-400">{t('dashboard.streak')}</div>
           </div>
         </div>
 
@@ -277,16 +267,15 @@ export default function Dashboard() {
             {rankingWarning&&<p role="status">{rankingWarning}</p>}
             {!rankingWarning&&leaderboard.length===0&&<p className="text-sm text-zinc-500">{t('dashboard.leaderboard.empty')}</p>}
             {leaderboard.map((entry, idx) => (
-              <div key={idx} className="flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950/40 border border-white/5 hover:border-emerald-500/20 transition-colors">
-                <div className={`w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-bold shrink-0 ${idx === 0 ? 'bg-amber-500 text-zinc-950' : idx === 1 ? 'bg-zinc-300 text-zinc-950' : idx === 2 ? 'bg-orange-600 text-white' : 'bg-zinc-800 text-zinc-400'}`}>
+              <div key={idx} className="flex items-center gap-2.5 ">
+                <div className={`w-6 h-6 rounded-lg flex items-center justify-center text-sm font-semibold tabular-nums shrink-0 ${idx === 0 ? 'text-amber-400' : 'text-zinc-400'}`}>
                   {idx + 1}
                 </div>
-                <KosovoDevOpsAvatar size="sm" name={entry.name} role="Kosovo DevOps Engineer" className="shrink-0 scale-90" />
+                <Initials name={entry.name} />
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium text-white truncate">{entry.name}</div>
                   <div className="text-xs text-zinc-400">{entry.completed_count} {t('dashboard.leaderboard.completed')}</div>
                 </div>
-                {idx === 0 && <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
               </div>
             ))}
           </div>
@@ -307,7 +296,7 @@ export default function Dashboard() {
             aria-pressed={dashLevelFilter === 0}
             className={`min-h-11 px-1 sm:px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
               dashLevelFilter === 0
-                ? 'bg-emerald-500 text-zinc-950 font-bold shadow'
+                ? 'bg-emerald-500 text-zinc-950 font-bold'
                 : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -320,7 +309,7 @@ export default function Dashboard() {
               aria-pressed={dashLevelFilter === lvl}
               className={`min-h-11 px-1 sm:px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
                 dashLevelFilter === lvl
-                  ? 'bg-emerald-500 text-zinc-950 font-bold shadow'
+                  ? 'bg-emerald-500 text-zinc-950 font-bold'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
@@ -341,7 +330,7 @@ export default function Dashboard() {
                   <h3 className="text-lg font-bold text-emerald-400 tracking-tight">
                     {t(`level.${level}`)}
                   </h3>
-                  <span className="text-xs font-mono text-zinc-400 shrink-0">
+                  <span className="text-xs text-zinc-400 shrink-0">
                     {levelModules.filter((m) => progress[m.id]).length}/{levelModules.length} {t('dashboard.done')}
                   </span>
                 </div>
@@ -359,13 +348,13 @@ export default function Dashboard() {
                         <div className="flex items-center gap-3 sm:gap-4">
                           <div className="shrink-0">
                             {isCompleted ? (
-                              <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center shadow-[0_0_15px_rgba(16,185,129,0.2)]">
+                              <div className="w-10 h-10 flex items-center justify-center">
                                 <CheckCircle2 className="w-5 h-5 text-emerald-400" />
                               </div>
                             ) : (
-                              <div className="w-10 h-10 rounded-xl bg-zinc-800/80 border border-white/10 flex items-center justify-center group-hover:border-emerald-500/30 group-hover:bg-emerald-500/10 transition-colors">
-                                <span className="font-mono text-xs text-zinc-400 group-hover:text-emerald-400 font-bold">
-                                  {(i + 1).toString().padStart(2, '0')}
+                              <div className="w-10 h-10 flex items-center justify-center">
+                                <span className="text-base tabular-nums text-zinc-400 group-hover:text-emerald-400">
+                                  {i + 1}
                                 </span>
                               </div>
                             )}
@@ -376,17 +365,13 @@ export default function Dashboard() {
                               <h3 className="text-base font-bold leading-snug text-white sm:truncate group-hover:text-emerald-300 transition-colors">
                                 {mod.title[lang]}
                               </h3>
-                              <span className="hidden sm:inline-flex shrink-0 text-xs font-mono text-zinc-400 bg-zinc-950 px-2 py-0.5 rounded border border-white/5">
+                              <span className="hidden sm:inline-flex shrink-0 text-xs text-zinc-400">
                                 {weekLabel(mod.duration, lang)}
                               </span>
                             </div>
                             <p className="text-sm sm:text-xs text-zinc-400 line-clamp-2 sm:line-clamp-1 leading-snug sm:leading-relaxed">
                               {mod.description[lang]}
                             </p>
-                          </div>
-
-                          <div className="hidden sm:flex items-center justify-center w-9 h-9 rounded-xl bg-zinc-950 border border-white/5 group-hover:border-emerald-500/30 group-hover:bg-emerald-500/10 transition-colors shrink-0">
-                            <PlayCircle className="w-5 h-5 text-zinc-400 group-hover:text-emerald-400" />
                           </div>
                         </div>
                       </Link>
@@ -399,18 +384,15 @@ export default function Dashboard() {
       </div>
 
       {/* AI Career Roadmap Generator */}
-      <div className="glass-panel rounded-3xl p-5 sm:p-6 mt-10 sm:mt-12 mb-6 border border-emerald-500/20 bg-gradient-to-r from-emerald-950/30 to-zinc-950/60 relative overflow-hidden">
+      <div className="glass-panel rounded-3xl p-5 sm:p-6 mt-10 sm:mt-12 mb-6 relative overflow-hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 shrink-0 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-              <Compass className="w-5 h-5" />
-            </div>
             <div>
               <h3 className="font-bold text-white text-lg tracking-tight flex items-center gap-2">
-                <span>{lang === 'sq' ? 'Plani AI i Karrierës tuaj DevOps' : 'Personalized AI DevOps Career Roadmap'}</span>
+                <span>{lang === 'sq' ? 'Plan karriere me AI' : 'Career plan with AI'}</span>
               </h3>
               <p className="text-sm text-zinc-400">
-                {lang === 'sq' ? 'Gjeneroni një udhërrëfyes të personalizuar të përshtatur me progresin tuaj' : 'Generate a customized step-by-step career plan tailored to your module progress'}
+                {lang === 'sq' ? 'Shkruani punën që doni dhe AI ju sugjeron hapat, sipas moduleve që keni kryer.' : 'Enter the job you want. The AI suggests next steps, based on the modules you have finished.'}
               </p>
             </div>
           </div>
@@ -430,16 +412,16 @@ export default function Dashboard() {
               disabled={isGeneratingRoadmap||!aiUsage?.enabled||aiUsage.remaining<=0}
               className="min-h-[44px] px-4 py-2 bg-emerald-500 text-zinc-950 font-bold rounded-xl text-sm hover:bg-emerald-400 transition-all flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
             >
-              {isGeneratingRoadmap ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+              {isGeneratingRoadmap && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>{lang === 'sq' ? 'Gjenero Planin' : 'Generate Plan'}</span>
             </button>
           </div>
         </div>
 
-        {isGeneratingRoadmap&&<p role="status">{lang === 'sq' ? 'Plani po përgatitet…' : 'Generating optional AI roadmap…'}</p>}
+        {isGeneratingRoadmap&&<p role="status">{lang === 'sq' ? 'Plani po përgatitet…' : 'Preparing your plan…'}</p>}
         {isGeneratingRoadmap&&<button className="min-h-[44px] p-3 underline" onClick={stopRoadmap}>{lang === 'sq' ? 'Mos e prit planin' : 'Stop waiting for roadmap'}</button>}
         {roadmapError&&<p role="alert">{roadmapError}</p>}
-        <p className="text-xs text-zinc-400">{lang === 'sq' ? 'Këshilla nga AI: nuk janë vlerësim i verifikuar dhe nuk ruhen te progresi juaj.' : 'Optional AI-generated guidance; not a verified assessment or saved learning record.'}</p>
+        <p className="text-xs text-zinc-400">{lang === 'sq' ? 'Këshilla nga AI: nuk janë vlerësim i verifikuar dhe nuk ruhen te progresi juaj.' : 'This is advice from an AI. It does not check your skills and it is not saved with your progress.'}</p>
         {roadmapOutput && (
           <div className="mt-4 p-5 rounded-2xl bg-zinc-950/80 border border-emerald-500/30 text-sm text-zinc-300 space-y-2">
             <div className="prose prose-invert prose-emerald max-w-none text-sm leading-relaxed">
@@ -460,27 +442,20 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-4">
         {user?.is_contributor ? (
-          <div className="lg:col-span-3 glass-panel rounded-3xl p-8 relative overflow-hidden flex flex-col md:flex-row items-center gap-6 border-amber-500/20">
-            <div className="absolute top-0 right-0 w-64 h-64 bg-amber-500/5 rounded-full blur-3xl" />
-            <div className="w-16 h-16 bg-amber-500/20 rounded-2xl flex items-center justify-center border border-amber-500/30 shrink-0">
-              <Heart className="w-8 h-8 text-amber-400 fill-amber-400" />
-            </div>
-            <div className="relative z-10 flex-1 text-center md:text-left">
-              <h3 className="text-2xl font-bold text-amber-400 mb-1">{t('dashboard.pro.title')}</h3>
-              <p className="text-amber-400/80 text-sm leading-relaxed max-w-2xl">
+          <div className="lg:col-span-3 glass-panel rounded-3xl p-5 sm:p-8 flex flex-col md:flex-row md:items-center gap-4 sm:gap-6">
+            <div className="relative z-10 flex-1">
+              <h3 className="text-xl font-bold mb-1">{t('dashboard.pro.title')}</h3>
+              <p className="text-zinc-400 text-sm leading-relaxed max-w-2xl">
                 {t('dashboard.pro.desc')}
               </p>
             </div>
-            <div className="px-6 py-2 rounded-full bg-amber-500 text-zinc-950 font-bold text-xs uppercase tracking-widest shadow-[0_0_20px_rgba(245,158,11,0.3)]">
+            <div className="text-sm font-semibold text-amber-400">
               {t('dashboard.active_member')}
             </div>
           </div>
         ) : (
-          <div className="lg:col-span-3 glass-panel rounded-3xl p-5 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6 border-dashed border-2 border-white/10">
+          <div className="lg:col-span-3 glass-panel rounded-3xl p-5 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6">
             <div className="flex items-center gap-4 sm:gap-6">
-              <div className="w-12 h-12 sm:w-16 sm:h-16 bg-zinc-800 rounded-2xl flex items-center justify-center shrink-0">
-                <Heart className="w-8 h-8 text-zinc-500" />
-              </div>
               <div className="text-left">
                 <h3 className="text-xl font-bold mb-1">{t('dashboard.become_supporter')}</h3>
                 <p className="text-zinc-400 text-sm">{t('dashboard.help_keep')}</p>
@@ -488,7 +463,7 @@ export default function Dashboard() {
             </div>
             <div className="w-full md:w-auto text-center">
               <button disabled={checkoutBusy||paymentChecking}
-              onClick={handleContribute} className="w-full md:w-auto min-h-12 px-8 py-3 bg-white text-zinc-950 font-bold rounded-xl hover:bg-zinc-200 transition-all shadow-lg whitespace-nowrap">
+              onClick={handleContribute} className="w-full md:w-auto min-h-12 px-8 py-3 bg-white text-zinc-950 font-bold rounded-xl hover:bg-zinc-200 transition-all whitespace-nowrap">
                 {t('dashboard.learn_more')}
               </button>
               <p className="mt-1 text-sm text-zinc-400"><Link to="/refunds" className="inline-block py-3 underline">{t('footer.refunds')}</Link></p>

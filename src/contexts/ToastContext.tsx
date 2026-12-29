@@ -57,17 +57,17 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       {/* 2026 Glassmorphism Toast Container */}
       <div
         aria-live="polite"
-        className="fixed bottom-6 right-4 sm:right-6 z-[100] flex flex-col gap-3 max-w-sm w-full pointer-events-none"
+        className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-4 right-4 sm:left-auto sm:bottom-6 sm:right-6 z-[100] flex flex-col gap-3 sm:w-96 pointer-events-none"
       >
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className={`pointer-events-auto flex items-start justify-between gap-3 p-4 rounded-2xl backdrop-blur-xl border shadow-2xl transition-all duration-300 animate-in slide-in-from-bottom-5 ${
+            className={`pointer-events-auto flex items-start justify-between gap-3 p-4 rounded-2xl border shadow-lg transition-all duration-300 animate-in slide-in-from-bottom-5 ${
               toast.type === 'error'
-                ? 'bg-red-950/80 border-red-500/30 text-red-200'
+                ? 'bg-red-950 border-red-500/30 text-red-200'
                 : toast.type === 'success'
-                ? 'bg-emerald-950/80 border-emerald-500/30 text-emerald-200'
-                : 'bg-zinc-900/90 border-white/10 text-zinc-100'
+                ? 'bg-emerald-950 border-emerald-500/30 text-emerald-200'
+                : 'bg-zinc-900 border-white/10 text-zinc-100'
             }`}
           >
             <div className="flex items-start gap-3 flex-1 min-w-0">

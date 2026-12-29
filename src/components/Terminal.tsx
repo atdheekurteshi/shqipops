@@ -3,7 +3,7 @@ import { Terminal as XTerm } from 'xterm';
 import { FitAddon } from 'xterm-addon-fit';
 import {createModuleAiSlot,terminalReceipt,commandExplanationReceipt} from '../services/moduleAi';
 import { apiFetch } from '../services/api';
-import { Sparkles, X, Loader2, HelpCircle } from 'lucide-react';
+import { X, Loader2, HelpCircle } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { useLanguage } from '../contexts/LanguageContext';
 import 'xterm/css/xterm.css';
@@ -165,12 +165,7 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
       {/* Terminal Header Bar */}
       <div className="bg-zinc-900/90 border-b border-white/10 px-4 py-1 sm:py-2 min-h-10 flex items-center justify-between text-xs text-zinc-400">
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5">
-            <div className="w-2.5 h-2.5 rounded-full bg-red-500/80" />
-            <div className="w-2.5 h-2.5 rounded-full bg-yellow-500/80" />
-            <div className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
-          </div>
-          <span className="ml-2 font-mono text-zinc-300 max-sm:hidden">bash — student@shqipops:~</span>
+          <span className="font-mono text-zinc-300">student@shqipops:~</span>
         </div>
 
         {history.length > 0 && (
@@ -179,13 +174,12 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
             onClick={handleExplainLastCommand}
             className="flex items-center gap-1.5 min-h-11 sm:min-h-0 px-2.5 py-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 transition-all font-medium text-xs cursor-pointer"
           >
-            <Sparkles className="w-3.5 h-3.5" />
             <span>{lang === 'sq' ? 'Shpjego komandën me AI' : 'Explain Command with AI'}</span>
           </button>
         )}
       </div>
 
-      <p className="px-4 pt-2 text-xs text-zinc-400">{lang === 'sq' ? 'Simulator me AI: rezultati është tekst i gjeneruar, komandat nuk ekzekutohen vërtet.' : 'AI terminal simulator · Output is generated text, not verified command execution.'}</p>
+      <p className="px-4 pt-2 text-xs text-zinc-400">{lang === 'sq' ? 'Simulator me AI: rezultati është tekst i gjeneruar, komandat nuk ekzekutohen vërtet.' : 'AI simulator: the output is generated text, the commands do not really run.'}</p>
       {commandError&&<p role="alert" className="px-4 text-amber-300">{commandError}</p>}
       {isRunning&&<div role="status" className="px-4 text-zinc-300">Waiting for simulator confirmation… <button type="button" onClick={cancelCommand} className="underline min-h-11 px-3">Cancel command request</button></div>}
       {/* Terminal Viewport */}
@@ -195,11 +189,10 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
 
       {/* AI Explanation Modal */}
       {showExplainModal && (
-        <div role="dialog" aria-modal="true" aria-label="Command explanation" className="absolute inset-0 z-20 bg-zinc-950/95 backdrop-blur-md p-4 sm:p-6 flex flex-col overflow-y-auto">
+        <div role="dialog" aria-modal="true" aria-label="Command explanation" className="absolute inset-0 z-20 bg-zinc-950/95 p-4 sm:p-6 flex flex-col overflow-y-auto">
           <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
             <div className="flex items-center gap-2 text-emerald-400 font-semibold text-sm">
-              <Sparkles className="w-4 h-4" />
-              <span>{lang === 'sq' ? 'Analiza AI e Komandës ShqipOps' : 'ShqipOps AI Command Analysis'}</span>
+              <span>{lang === 'sq' ? 'Shpjegimi i komandës nga AI' : 'What this command does, by AI'}</span>
             </div>
             <button
               aria-label="Close command explanation" onClick={closeExplanation}
@@ -214,7 +207,7 @@ export default function Terminal({ onCommand, onOutput }: TerminalProps) {
             {isExplaining ? (
               <div className="flex flex-col items-center justify-center py-12 text-zinc-400 gap-3">
                 <Loader2 className="w-8 h-8 animate-spin text-emerald-400" />
-                <p className="text-xs font-mono">{lang === 'sq' ? 'Duke analizuar komandën dhe output-in...' : 'Analyzing command & terminal output...'}</p>
+                <p className="text-xs">{lang === 'sq' ? 'Po shkruhet shpjegimi…' : 'Writing the explanation…'}</p>
               </div>
             ) : (
               <div className="prose prose-invert prose-emerald max-w-none text-sm leading-relaxed">

@@ -16,7 +16,7 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
    return route.fulfill({status:503,json:{error:'Fixture disabled'}});
   });
   await page.goto((process.env.SHQIPOPS_UI_URL || 'http://127.0.0.1:4173')+'/module/mod-1');
-  const question=page.getByPlaceholder(/Ask a question about this module|Bëj një pyetje rreth këtij moduli/);
+  const question=page.getByPlaceholder(/Ask about this module|Pyetni për këtë modul/);
   await question.fill('Keep my fixture question');await question.press('Enter');
   await expect(page.getByRole('alert')).toContainText('Daily AI usage limit reached');await expect(question).toHaveValue('Keep my fixture question');
   await expect(page.getByText('Fixture tutor answer',{exact:true})).toHaveCount(0);

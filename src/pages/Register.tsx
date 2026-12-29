@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Terminal, Mail, Lock, User, ArrowRight, Check, AlertCircle } from 'lucide-react';
+import { Mail, Lock, User, ArrowRight, Check, AlertCircle } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
@@ -78,24 +78,15 @@ export default function Register() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-8rem)] flex items-center justify-center px-4 py-6 sm:py-8 relative overflow-hidden">
-      {/* Glow effect */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-cyan-500/10 rounded-full blur-[140px] pointer-events-none" />
-
+    <div className="min-h-[calc(100vh-8rem)] flex items-center justify-center px-4 py-6 sm:py-8">
       <div
-        className={`w-full max-w-md backdrop-blur-2xl bg-zinc-900/70 border border-white/10 rounded-3xl p-8 sm:p-10 relative z-10 shadow-2xl transition-all ${
+        className={`w-full max-w-md bg-zinc-900 border border-white/10 rounded-3xl p-5 sm:p-8 transition-all ${
           shake ? 'animate-[shake_0.4s_ease-in-out]' : ''
         }`}
       >
-        <div className="flex justify-center mb-6">
-          <div className="w-16 h-16 bg-gradient-to-br from-emerald-500/20 to-cyan-500/20 rounded-2xl flex items-center justify-center border border-emerald-500/30 shadow-[0_0_30px_rgba(16,185,129,0.25)]">
-            <Terminal className="w-8 h-8 text-emerald-400" />
-          </div>
-        </div>
-
-        <div className="text-center mb-8">
+        <div className="mb-6">
           <h2 className="text-3xl font-bold text-white tracking-tight mb-2">{t('auth.register_title')}</h2>
-          <p className="text-zinc-400 text-sm font-light">{t('auth.register_subtitle')}</p>
+          <p className="text-zinc-400 text-sm">{t('auth.register_subtitle')}</p>
         </div>
 
         {/* ARIA Live Error Box */}
@@ -111,7 +102,7 @@ export default function Register() {
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           {/* Full Name */}
           <div className="space-y-1">
-            <label htmlFor="reg-name" className="block text-xs font-mono uppercase tracking-wider text-zinc-400 ml-1">
+            <label htmlFor="reg-name" className="block text-xs text-zinc-400 ml-1">
               {t('auth.name')}
             </label>
             <div className="relative group">
@@ -141,7 +132,7 @@ export default function Register() {
 
           {/* Email */}
           <div className="space-y-1">
-            <label htmlFor="reg-email" className="block text-xs font-mono uppercase tracking-wider text-zinc-400 ml-1">
+            <label htmlFor="reg-email" className="block text-xs text-zinc-400 ml-1">
               {t('auth.email')}
             </label>
             <div className="relative group">
@@ -168,13 +159,13 @@ export default function Register() {
               />
             </div>
             {touchedEmail && !isEmailValid && email.length > 0 && (
-              <p className="text-[11px] text-red-400 ml-1 font-mono">{t('auth.invalid_email')}</p>
+              <p className="text-[11px] text-red-400 ml-1">{t('auth.invalid_email')}</p>
             )}
           </div>
 
           {/* Password */}
           <div className="space-y-1">
-            <label htmlFor="reg-password" className="block text-xs font-mono uppercase tracking-wider text-zinc-400 ml-1">
+            <label htmlFor="reg-password" className="block text-xs text-zinc-400 ml-1">
               {t('auth.password')}
             </label>
             <div className="relative group">
@@ -204,8 +195,8 @@ export default function Register() {
 
           {/* Password Requirements Checklist */}
           {password.length > 0 && (
-            <div className="p-3 bg-zinc-950/60 rounded-xl border border-white/5 space-y-1.5 text-xs text-zinc-400 font-mono">
-              <p className="text-[10px] uppercase text-zinc-500 tracking-wider mb-1">{t('auth.rules')}</p>
+            <div className="p-3 bg-zinc-950/60 rounded-xl border border-white/5 space-y-1.5 text-xs text-zinc-400">
+              <p className="text-[10px] uppercase text-zinc-500 mb-1">{t('auth.rules')}</p>
               <div className="grid grid-cols-2 gap-x-2 gap-y-1">
                 <div className={`flex items-center gap-1.5 ${passLength ? 'text-emerald-400' : 'text-zinc-500'}`}>
                   <Check className={`w-3.5 h-3.5 ${passLength ? 'text-emerald-400' : 'opacity-20'}`} />
@@ -242,7 +233,7 @@ export default function Register() {
             disabled={isLoading || !isFormValid}
             className={`group w-full py-4 font-bold rounded-2xl transition-all duration-300 mt-6 flex items-center justify-center gap-2 text-base shadow-xl min-h-[48px] ${
               isFormValid && !isLoading
-                ? 'bg-white text-zinc-950 hover:bg-zinc-200 hover:scale-[1.02] shadow-[0_0_25px_rgba(255,255,255,0.2)] cursor-pointer'
+                ? 'bg-white text-zinc-950 hover:bg-zinc-200 cursor-pointer'
                 : 'bg-zinc-800 text-zinc-500 cursor-not-allowed opacity-60 border border-white/5'
             }`}
           >
